@@ -1,0 +1,28 @@
+/* 
+ * ==========================================
+ * TOUCHDESIGNER VISUAL CURSOR STYLES
+ * ==========================================
+ */
+
+#td-custom-cursor {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 20px;
+    height: 20px;
+    border: 2px solid var(--td-accent-primary);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none; /* Crucial: allows clicks to pass through to the HTML below */
+    z-index: 99999;
+    transition: width 0.1s ease, height 0.1s ease, background-color 0.1s ease;
+    box-shadow: 0 0 10px var(--td-accent-secondary);
+    display: block; /* Default is block, JS toggles to none if disabled */
+}
+
+#td-custom-cursor.pressed {
+    width: 15px;
+    height: 15px;
+    background-color: var(--td-accent-primary);
+    box-shadow: 0 0 20px var(--td-accent-primary);
+}

@@ -1,0 +1,39 @@
+{
+    "theme": {
+        "colors": {
+            "textPrimary": "#FFFFFF",
+            "textSecondary": "#A0A0A0",
+            "accentPrimary": "#00A19B",
+            "accentSecondary": "#007A76",
+            "bgBase": "#050505",
+            "bgSurface": "rgba(20, 20, 20, 0.7)"
+        },
+        "typography": {
+            "fontHeading": "'Orbitron', sans-serif",
+            "fontBody": "'Inter', sans-serif",
+            "baseFontSize": "16px",
+            "headerFontSize": "36px",
+            "scaleRatio": 0.8
+        }
+    },
+    "content": {
+        "main_title": "THANK YOU",
+        "body_1": "You have completed the interactive experience.",
+        "body_2": "Please leave the device ready for the next user.",
+        "restart_btn": "RESTART EXPERIENCE"
+    },
+    "positions": {
+        "main_title": { "x": 0, "y": 0 },
+        "body_1": { "x": 0, "y": 0 },
+        "body_2": { "x": 0, "y": 0 },
+        "restart_btn": { "x": 0, "y": 0 }
+    },
+    "animations": {
+        "spinSpeed": "5s",
+        "panelFade": "1s"
+    },
+    "settings": {
+        "showCursor": true,
+        "enableAnimations": true
+    }
+}

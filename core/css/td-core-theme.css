@@ -1,0 +1,198 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Orbitron:wght@500;700;900&display=swap');
+
+/**
+ * ==========================================
+ * GLOBAL DESIGN TOKENS (Strict CSS Variables)
+ * ==========================================
+ * Do NOT hardcode colors or fonts anywhere in the CSS below.
+ * Everything must reference these :root variables so the JS API 
+ * can dynamically theme the entire application by modifying :root.
+ */
+:root {
+    /* --- COLOR SYSTEM --- */
+    --td-text-primary: #FFFFFF;        /* Used for highest contrast readability (H1, p) */
+    --td-text-secondary: #A0A0A0;      /* Used for secondary info to establish hierarchy (H2, captions) */
+    --td-accent-primary: #00A19B;      /* The brand color. Used for primary interactions (Buttons, glows) */
+    --td-accent-secondary: #007A76;    /* A darker accent. Used for hover states and subtle borders */
+    --td-bg-base: #050505;             /* The deepest background color of the canvas */
+    --td-bg-surface: rgba(20, 20, 20, 0.7); /* The color of floating panels (supports alpha for glassmorphism) */
+
+    /* --- TYPOGRAPHY SYSTEM --- */
+    --td-font-heading: 'Orbitron', sans-serif; /* Display font for titles */
+    --td-font-body: 'Inter', sans-serif;       /* Highly legible font for paragraphs */
+    
+    /* 
+     * FLUID BASE SIZE: 
+     * The JS injects the raw value (e.g. 16px) into --td-base-font-size-value.
+     * We then use clamp() so that on small screens it shrinks to 14px, 
+     * on massive screens it respects the user's choice, and in between it scales fluidly.
+     */
+    --td-base-font-size-value: 16px;
+    --td-base-font-size: clamp(14px, 1vw + 10px, var(--td-base-font-size-value));
+    
+    /* 
+     * FLUID HEADER SIZE: 
+     * Direct control over the main H1 size, scaling fluidly.
+     */
+    --td-header-font-size-value: 36px;
+    --td-header-font-size: clamp(24px, 3vw + 10px, var(--td-header-font-size-value));
+
+    /* SCALE RATIO: Determines how much smaller H2 and H3 are compared to H1. */
+    --td-scale-ratio: 0.8;
+}
+
+/* Base browser reset for consistent rendering */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+/**
+ * ==========================================
+ * STRUCTURAL COMPONENTS
+ * ==========================================
+ */
+body {
+    background-color: var(--td-bg-base);
+    color: var(--td-text-primary);
+    font-family: var(--td-font-body);
+    font-size: var(--td-base-font-size);
+    overflow-x: hidden;
+    overflow-y: auto;
+    min-height: 100vh;
+    width: 100vw;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    /* Hide scrollbars for a clean app-like UI in TouchDesigner */
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+body::-webkit-scrollbar {
+    display: none;
+}
+
+/* 
+ * .td-container
+ * The main wrapper for all pages. Limits maximum width on ultra-wide screens
+ * and provides responsive vertical padding.
+ */
+.td-container {
+    position: relative;
+    z-index: 10;
+    width: 90%;
+    max-width: 1400px;
+    min-height: 80vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 2rem 0;
+}
+
+/**
+ * ==========================================
+ * TYPOGRAPHY HIERARCHY
+ * ==========================================
+ * Headings use mathematical scaling based on --td-header-font-size.
+ * H1 = Header Font Size (Explicitly set by user)
+ * H2 = Header Font Size * Scale Ratio (e.g. 0.8)
+ * H3 = Header Font Size * Scale Ratio^2 (e.g. 0.64)
+ */
+h1 {
+    font-family: var(--td-font-heading);
+    font-size: var(--td-header-font-size);
+    color: var(--td-text-primary);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+}
+
+h2 {
+    font-family: var(--td-font-heading);
+    font-size: calc(var(--td-header-font-size) * var(--td-scale-ratio));
+    color: var(--td-text-secondary); /* Strict adherence to the secondary color rule */
+    text-transform: uppercase;
+    letter-spacing: 1.5px;
+}
+
+h3 {
+    font-family: var(--td-font-heading);
+    font-size: calc(var(--td-header-font-size) * var(--td-scale-ratio) * var(--td-scale-ratio));
+    color: var(--td-accent-primary); /* H3 acts as a colorful sub-marker */
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+p {
+    font-size: var(--td-base-font-size);
+    color: var(--td-text-primary);
+    line-height: 1.6; /* Optimal reading line-height */
+}
+
+/**
+ * ==========================================
+ * UI COMPONENTS
+ * ==========================================
+ */
+
+/* 
+ * .td-panel
+ * The core UI card. Uses CSS backdrop-filter for a premium glassmorphism effect.
+ */
+.td-panel {
+    background: var(--td-bg-surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px); /* Safari support */
+    border: 1px solid var(--td-accent-secondary);
+    border-radius: 24px;
+    padding: clamp(1.5rem, 4vh, 4rem); /* Responsive padding based on viewport height */
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    animation: fadeIn 1s ease-out forwards;
+}
+
+/* 
+ * .td-btn
+ * Standardized interactive button. Uses the accent colors and features
+ * a scalable background animation on hover.
+ */
+.td-btn {
+    background: transparent;
+    color: var(--td-text-primary);
+    font-family: var(--td-font-heading);
+    font-size: var(--td-base-font-size);
+    font-weight: 700;
+    padding: 1rem 3rem;
+    border: 2px solid var(--td-accent-primary);
+    border-radius: 50px;
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    text-align: center;
+}
+
+.td-btn:hover {
+    background-color: var(--td-accent-primary);
+    color: var(--td-bg-base); /* Invert text color on hover for contrast */
+    border-color: var(--td-accent-secondary);
+    box-shadow: 0 0 20px var(--td-accent-primary);
+}
+
+/* Global Entrance Animation */
+@keyframes fadeIn {
+    from { opacity: 0; transform: translateY(20px); }
+    to { opacity: 1; transform: translateY(0); }
+}
+
+/**
+ * ==========================================
+ * GLOBAL SETTINGS OVERRIDES
+ * ==========================================
+ */
+body.no-animations * {
+    animation: none !important;
+    transition: none !important;
+}

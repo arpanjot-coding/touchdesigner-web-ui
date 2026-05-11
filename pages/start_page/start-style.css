@@ -1,0 +1,43 @@
+/**
+ * ==========================================
+ * START PAGE SPECIFIC STYLES
+ * ==========================================
+ * These styles only affect the start_page layout.
+ * We rely heavily on the --td-global-scale and core design tokens.
+ */
+
+/* Override the container to perfectly center the panel both vertically and horizontally */
+.td-container {
+    justify-content: center;
+    align-items: center;
+}
+
+/* Force the panel to act as a vertical flex column */
+.td-panel {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2rem;
+    min-width: 60%;
+}
+
+/* 
+ * GLOW TEXT: 
+ * Uses the primary brand color to create a neon-like shadow effect.
+ * Note the use of calc() to dynamically scale based on the user's base scale.
+ */
+.glow-text {
+    color: var(--td-accent-primary);
+    text-shadow: 0 0 15px var(--td-accent-primary);
+}
+
+/* Constrain the width of the paragraph text for better reading readability */
+.content-box {
+    margin: 2rem 0;
+    max-width: 600px;
+}
+
+.nav-controls {
+    margin-top: 2rem;
+}

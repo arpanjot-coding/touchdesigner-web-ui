@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Plugin - Start Page</title>
+    
+    <!-- 
+      CORE ENGINE: 
+      Always include this first. It loads the CSS variables and base layout.
+    -->
+    <link rel="stylesheet" href="../../core/css/td-core-theme.css">
+    <link rel="stylesheet" href="../../core/cursor/td-cursor.css">
+    
+    <!-- 
+      PAGE SPECIFIC STYLES: 
+      Put any layout overrides specific to this page here. 
+    -->
+    <link rel="stylesheet" href="start-style.css">
+</head>
+<body>
+    <!-- THE WRAPPER: Essential for responsive centering -->
+    <div class="td-container">
+        
+        <!-- THE MAIN GLASS PANEL -->
+        <div class="td-panel" data-td-group="main_panel">
+            
+            <!-- HEADERS -->
+            <!-- 
+              data-td-id: Unique ID mapped to the JSON file.
+              data-td-type: Tells TouchDesigner this is a "header" text field. 
+            -->
+            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">Fallback Title</h1>
+            <h2 data-td-id="sub_title" data-td-type="headers">Fallback Subtitle</h2>
+            
+            <!-- BODY CONTENT -->
+            <div class="content-box">
+                <p data-td-id="intro_text" data-td-type="bodies">Fallback Intro Text.</p>
+            </div>
+            
+            <!-- NAVIGATION CONTROLS -->
+            <div class="nav-controls" data-td-group="navigation">
+                <!-- 
+                  window.TDUI.navigateToPage: Use this instead of standard hrefs so 
+                  TouchDesigner receives a cefQuery event before the page changes.
+                -->
+                <button data-td-id="start_btn" data-td-type="buttons" class="td-btn" onclick="window.TDUI.navigateToPage('../page_one/index.html')">BEGIN</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 
+      JAVASCRIPT CORE: 
+      Always include these at the bottom so the DOM loads first.
+      td-core-api.js parses the JSON, and td-cursor.js handles the TouchDesigner mouse.
+    -->
+    <script src="../../core/js/td-core-api.js"></script>
+    <script src="../../core/cursor/td-cursor.js"></script>
+</body>
+</html>

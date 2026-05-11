@@ -1,0 +1,49 @@
+{
+    "theme": {
+        "colors": {
+            "textPrimary": "#FFFFFF",
+            "textSecondary": "#A0A0A0",
+            "accentPrimary": "#00A19B",
+            "accentSecondary": "#007A76",
+            "bgBase": "#050505",
+            "bgSurface": "rgba(20, 20, 20, 0.7)"
+        },
+        "typography": {
+            "fontHeading": "'Orbitron', sans-serif",
+            "fontBody": "'Inter', sans-serif",
+            "baseFontSize": "16px",
+            "headerFontSize": "36px",
+            "scaleRatio": 0.8
+        }
+    },
+    "content": {
+        "main_title": "2014 SEASON",
+        "sub_title": "The Dawn of the Hybrid Era",
+        "section_1_title": "W05 Hybrid",
+        "body_1": "The F1 W05 Hybrid claimed 16 wins, 18 pole positions, 12 fastest laps and 31 podium finishes. It remains one of the most dominant cars in F1 history.",
+        "section_2_title": "Engine Specs",
+        "body_2": "PU106A Hybrid, 1.6 L Direct Injection V6 Turbocharged engine.",
+        "body_3": "Over 800+ Horsepower with MGU-K and MGU-H integration.",
+        "prev_btn": "PREVIOUS",
+        "next_btn": "NEXT PAGE"
+    },
+    "positions": {
+        "main_title": { "x": 0, "y": 0 },
+        "sub_title": { "x": 0, "y": 0 },
+        "section_1_title": { "x": 0, "y": 0 },
+        "body_1": { "x": 0, "y": 0 },
+        "section_2_title": { "x": 0, "y": 0 },
+        "body_2": { "x": 0, "y": 0 },
+        "body_3": { "x": 0, "y": 0 },
+        "prev_btn": { "x": 0, "y": 0 },
+        "next_btn": { "x": 0, "y": 0 }
+    },
+    "animations": {
+        "spinSpeed": "5s",
+        "panelFade": "1s"
+    },
+    "settings": {
+        "showCursor": true,
+        "enableAnimations": true
+    }
+}

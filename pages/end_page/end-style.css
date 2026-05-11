@@ -1,0 +1,42 @@
+/**
+ * ==========================================
+ * END PAGE SPECIFIC STYLES
+ * ==========================================
+ */
+
+/* Override the container to perfectly center the panel */
+.td-container {
+    justify-content: center;
+    align-items: center;
+}
+
+.td-panel {
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2rem;
+    min-width: 50%;
+}
+
+/* 
+ * GLOW TEXT: 
+ * Uses the primary brand color to create a neon-like shadow effect.
+ */
+.glow-text {
+    color: var(--td-accent-primary);
+    text-shadow: 0 0 15px var(--td-accent-primary);
+}
+
+.content-box {
+    margin: 1rem 0;
+    max-width: 500px;
+}
+
+.content-box p {
+    margin-bottom: 1rem;
+}
+
+.nav-controls {
+    margin-top: 1rem;
+}

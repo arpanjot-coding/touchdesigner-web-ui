@@ -1,0 +1,48 @@
+/**
+ * ==========================================
+ * PAGE ONE SPECIFIC STYLES
+ * ==========================================
+ * These styles define the layout for Page One.
+ */
+
+.header-section {
+    text-align: center;
+    margin-bottom: 2rem;
+}
+
+/* 
+ * GLOW TEXT: 
+ * Uses the primary brand color to create a neon-like shadow effect.
+ */
+.glow-text {
+    color: var(--td-accent-primary);
+    text-shadow: 0 0 10px var(--td-accent-primary);
+}
+
+/* 
+ * CONTENT GRID: 
+ * Uses CSS Grid to automatically split the panel into two equal columns.
+ * It will fluidly adjust if more content is added.
+ */
+.content-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 3rem;
+    align-items: start;
+}
+
+/* Add margin beneath text elements to separate paragraphs */
+.text-block h3 {
+    margin-bottom: 1rem;
+}
+
+.text-block p {
+    margin-bottom: 1rem;
+}
+
+/* Push navigation buttons to opposite edges of the container */
+.nav-controls {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 2rem;
+}

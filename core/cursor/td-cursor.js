@@ -1,0 +1,58 @@
+/**
+ * ============================================================================
+ * TouchDesigner Web UI Plugin - Visual Cursor Module
+ * ============================================================================
+ * Handles the creation, visibility, and positional tracking of the visual 
+ * TouchDesigner mouse ring.
+ */
+
+window.TDCursor = {
+    element: null,
+
+    isControlledByTD: false,
+
+    // Initialize the cursor DOM element
+    init: function() {
+        if (!document.getElementById('td-custom-cursor')) {
+            const cursor = document.createElement('div');
+            cursor.id = 'td-custom-cursor';
+            document.body.appendChild(cursor);
+            this.element = cursor;
+
+            // Reactive press animations
+            document.addEventListener('mousedown', () => cursor.classList.add('pressed'));
+            document.addEventListener('mouseup', () => cursor.classList.remove('pressed'));
+
+            // Fallback to track native mouse movement for testing in Chrome
+            // Only runs if TouchDesigner has not started sending explicit coordinates
+            document.addEventListener('mousemove', (e) => {
+                if (!window.TDCursor.isControlledByTD) {
+                    cursor.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
+                }
+            });
+        }
+    },
+
+    // Toggle visibility (Called by the JSON settings parser)
+    toggle: function(show) {
+        if (this.element) {
+            this.element.style.display = show ? 'block' : 'none';
+        }
+    }
+};
+
+// Expose explicit cursor update function to TouchDesigner Python
+window.updateTDCursor = function(u, v) {
+    if (window.TDCursor.element) {
+        window.TDCursor.isControlledByTD = true; // Shield against physical mouse interference
+        const x = u * window.innerWidth;
+        const y = (1.0 - v) * window.innerHeight;
+        // Hardware Accelerated GPU Transform (prevents 60FPS Layout Thrashing)
+        window.TDCursor.element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+    }
+};
+
+// Boot up
+document.addEventListener('DOMContentLoaded', () => {
+    window.TDCursor.init();
+});
