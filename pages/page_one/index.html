@@ -5,27 +5,25 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Web Plugin - Page One</title>
     
-    <!-- 
-      CORE ENGINE: 
-      Always include this first. It loads the CSS variables and base layout.
-    -->
+    <!-- 1. CORE ENGINE -->
     <link rel="stylesheet" href="../../core/css/td-core-theme.css">
     <link rel="stylesheet" href="../../core/cursor/td-cursor.css">
     
-    <!-- 
-      PAGE SPECIFIC STYLES: 
-      Put any layout overrides specific to this page here. 
-    -->
+    <!-- 2. Page Specific Layout -->
     <link rel="stylesheet" href="page_one-style.css">
+    
+    <!-- 3. Component Logic -->
+    <script src="../../core/components/td-stat-counter.js" defer></script>
+    
+    <!-- 4. Global Core API, Transitions, and Backgrounds -->
+    <script src="../../core/js/td-transitions.js" defer></script>
+    <script src="../../core/js/td-backgrounds.js" defer></script>
+    <script src="../../core/js/td-core-api.js" defer></script>
 </head>
 <body>
-    <!-- THE WRAPPER: Essential for responsive centering -->
+
     <div class="td-container">
         
-        <!-- HEADER SECTION (Optional) -->
-        <div class="header-section">
-            <!-- 
-              data-td-id: Unique ID mapped to the JSON file.
         <!-- COMPONENT: HERO (Compact) -->
         <section class="td-comp td-hero" data-td-component="hero" data-td-id="page_hero" style="min-height: auto; padding: 1rem;">
             <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">FALLBACK TITLE</h1>
@@ -72,12 +70,7 @@
 
     </div>
 
-    <!-- 
-      JAVASCRIPT CORE: 
-      Always include these at the bottom so the DOM loads first.
-      td-core-api.js parses the JSON, and td-cursor.js handles the TouchDesigner mouse.
-    -->
-    <script src="../../core/js/td-core-api.js"></script>
+    <!-- Cursor Module -->
     <script src="../../core/cursor/td-cursor.js"></script>
 </body>
 </html>

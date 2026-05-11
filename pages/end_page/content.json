@@ -1,14 +1,14 @@
 {
     "content": {
         "main_title": "THANK YOU",
-        "body_1": "You have completed the interactive experience.",
-        "body_2": "Please leave the device ready for the next user.",
+        "sub_title": "Experience Complete",
+        "thank_you_text": "You have completed the interactive experience. Please leave the device ready for the next user.",
         "restart_btn": "RESTART EXPERIENCE"
     },
     "positions": {
         "main_title": { "x": 0, "y": 0 },
-        "body_1": { "x": 0, "y": 0 },
-        "body_2": { "x": 0, "y": 0 },
+        "sub_title": { "x": 0, "y": 0 },
+        "thank_you_text": { "x": 0, "y": 0 },
         "restart_btn": { "x": 0, "y": 0 }
     },
     "animations": {

@@ -9,6 +9,7 @@ window.TDBackgrounds = {
     element: null,
     canvasCtx: null,
     particleInterval: null,
+    _resizeListener: null,
     
     settings: {
         type: 'solid',
@@ -49,7 +50,14 @@ window.TDBackgrounds = {
         // Clear previous state
         this.element.innerHTML = '';
         this.element.style.background = 'none';
-        if (this.particleInterval) cancelAnimationFrame(this.particleInterval);
+        if (this.particleInterval) {
+            cancelAnimationFrame(this.particleInterval);
+            this.particleInterval = null;
+        }
+        if (this._resizeListener) {
+            window.removeEventListener('resize', this._resizeListener);
+            this._resizeListener = null;
+        }
         
         const type = this.settings.type;
         const conf = this.settings.config;
@@ -147,6 +155,7 @@ window.TDBackgrounds = {
             height = canvas.height = window.innerHeight;
         }
         
+        this._resizeListener = resize;
         window.addEventListener('resize', resize);
         resize();
         

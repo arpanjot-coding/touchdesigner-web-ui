@@ -457,8 +457,9 @@ class WebUIPanelExt:
                 self._suppress_callbacks = False
             
             # Pulse the appropriate direction parameter
-            # Detect direction from button ID or URL pattern
-            is_prev = 'prev' in target_url.lower() or 'start' in folder.lower()
+            # Detect direction: check for 'prev' in the URL path or button context
+            # Also treat navigating back to start_page as "prev"
+            is_prev = ('prev' in target_url.lower() or folder == 'start_page')
             is_next = not is_prev
             
             if is_next and hasattr(self.ownerComp.par, 'Navnext'):
