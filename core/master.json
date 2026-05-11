@@ -1,0 +1,29 @@
+{
+    "theme": {
+        "colors": {
+            "textPrimary": "#FFFFFF",
+            "textSecondary": "#A0A0A0",
+            "accentPrimary": "#00A19B",
+            "accentSecondary": "#007A76",
+            "bgBase": "#050505",
+            "bgSurface": "rgba(20, 20, 20, 0.7)"
+        },
+        "typography": {
+            "fontHeading": "'Orbitron', sans-serif",
+            "fontBody": "'Inter', sans-serif",
+            "baseFontSize": "16px",
+            "headerFontSize": "36px",
+            "scaleRatio": 0.8
+        }
+    },
+    "cursor": {
+        "enabled": true,
+        "color": "#00A19B",
+        "size": "20px"
+    },
+    "scrollbar": {
+        "enabled": false,
+        "color": "#00A19B",
+        "width": "8px"
+    }
+}

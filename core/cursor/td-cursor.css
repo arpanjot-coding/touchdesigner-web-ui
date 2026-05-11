@@ -10,7 +10,7 @@
     left: 0;
     width: 20px;
     height: 20px;
-    border: 2px solid var(--td-accent-primary);
+    border: 2px solid var(--td-cursor-color, var(--td-accent-primary));
     border-radius: 50%;
     transform: translate(-50%, -50%);
     pointer-events: none; /* Crucial: allows clicks to pass through to the HTML below */
@@ -23,6 +23,6 @@
 #td-custom-cursor.pressed {
     width: 15px;
     height: 15px;
-    background-color: var(--td-accent-primary);
-    box-shadow: 0 0 20px var(--td-accent-primary);
+    background-color: var(--td-cursor-color, var(--td-accent-primary));
+    box-shadow: 0 0 20px var(--td-cursor-color, var(--td-accent-primary));
 }

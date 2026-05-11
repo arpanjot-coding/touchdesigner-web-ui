@@ -19,21 +19,27 @@ window.TDUI = {
      */
     loadContentFromJson: async function() {
         try {
-            const response = await fetch('content.json');
-            if (!response.ok) throw new Error("Could not find content.json");
+            // 1. Fetch Global Master Settings
+            const masterRes = await fetch('../../core/master.json').catch(() => null);
+            if (masterRes && masterRes.ok) {
+                const masterData = await masterRes.json();
+                if (masterData.theme) window.TDUI.setTheme(masterData.theme);
+                window.TDUI.applyGlobalSettings(masterData);
+            }
+
+            // 2. Fetch Local Page Content (can override master theme)
+            const localRes = await fetch('content.json').catch(() => null);
+            if (localRes && localRes.ok) {
+                const data = await localRes.json();
+                if (data.theme) window.TDUI.setTheme(data.theme); // Local override
+                if (data.content) window.TDUI.setContent(data.content);
+                if (data.positions) window.TDUI.setPositions(data.positions);
+                if (data.animations) window.TDUI.setAnimations(data.animations);
+            }
             
-            const data = await response.json();
-            
-            // Apply all the data natively if the keys exist
-            if (data.theme) window.TDUI.setTheme(data.theme);
-            if (data.content) window.TDUI.setContent(data.content);
-            if (data.positions) window.TDUI.setPositions(data.positions);
-            if (data.animations) window.TDUI.setAnimations(data.animations);
-            if (data.settings) window.TDUI.applySettings(data.settings);
-            
-            console.log("TDUI: Loaded strict content.json successfully.");
+            console.log("TDUI: Cascading JSON loaded successfully.");
         } catch (e) {
-            console.warn("TDUI: Running without local content.json.", e);
+            console.warn("TDUI: Error loading JSON architecture.", e);
         }
     },
 
@@ -163,22 +169,37 @@ window.TDUI = {
     },
 
     /**
-     * 7. SETTINGS PARSER
-     * Toggles global features like the visual cursor or CSS animations.
-     * @param {Object} settingsData - e.g., {"showCursor": false, "enableAnimations": false}
+     * 7. GLOBAL SETTINGS PARSER
+     * Toggles global features like the visual cursor and custom scrollbar from master.json.
      */
-    applySettings: function(settingsData) {
+    applyGlobalSettings: function(masterData) {
         // Toggle the cursor if the module exists
-        if (settingsData.hasOwnProperty('showCursor') && window.TDCursor) {
-            window.TDCursor.toggle(settingsData.showCursor);
+        if (masterData.cursor && window.TDCursor) {
+            window.TDCursor.toggle(masterData.cursor.enabled);
+            // Dynamically inject cursor styling overrides if they exist
+            if (masterData.cursor.color) {
+                document.documentElement.style.setProperty('--td-cursor-color', masterData.cursor.color);
+            }
         }
 
-        // Toggle CSS animations by adding a class to the body
-        if (settingsData.hasOwnProperty('enableAnimations')) {
-            if (settingsData.enableAnimations === false) {
-                document.body.classList.add('no-animations');
+        // Setup custom scrollbar dynamically by injecting a style tag
+        if (masterData.scrollbar) {
+            let styleTag = document.getElementById('td-dynamic-scrollbar');
+            if (!styleTag) {
+                styleTag = document.createElement('style');
+                styleTag.id = 'td-dynamic-scrollbar';
+                document.head.appendChild(styleTag);
+            }
+            if (masterData.scrollbar.enabled) {
+                const color = masterData.scrollbar.color || '#00A19B';
+                const width = masterData.scrollbar.width || '8px';
+                styleTag.innerHTML = `
+                    ::-webkit-scrollbar { width: ${width}; display: block; }
+                    ::-webkit-scrollbar-track { background: var(--td-bg-base); }
+                    ::-webkit-scrollbar-thumb { background: ${color}; border-radius: ${width}; }
+                `;
             } else {
-                document.body.classList.remove('no-animations');
+                styleTag.innerHTML = `::-webkit-scrollbar { display: none; }`;
             }
         }
     },

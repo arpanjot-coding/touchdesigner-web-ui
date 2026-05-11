@@ -18,6 +18,9 @@ window.TDCursor = {
             cursor.id = 'td-custom-cursor';
             document.body.appendChild(cursor);
             this.element = cursor;
+            
+            // Set initial opacity to 0 to prevent top-left flicker before first mouse move
+            cursor.style.opacity = '0';
 
             // Reactive press animations
             document.addEventListener('mousedown', () => cursor.classList.add('pressed'));
@@ -45,6 +48,12 @@ window.TDCursor = {
 window.updateTDCursor = function(u, v) {
     if (window.TDCursor.element) {
         window.TDCursor.isControlledByTD = true; // Shield against physical mouse interference
+        
+        // Show cursor now that we have a real position
+        if (window.TDCursor.element.style.opacity === '0') {
+            window.TDCursor.element.style.opacity = '1';
+        }
+
         const x = u * window.innerWidth;
         const y = (1.0 - v) * window.innerHeight;
         // Hardware Accelerated GPU Transform (prevents 60FPS Layout Thrashing)

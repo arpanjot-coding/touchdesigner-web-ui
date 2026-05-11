@@ -65,13 +65,9 @@ body {
     display: flex;
     justify-content: center;
     align-items: center;
-    /* Hide scrollbars for a clean app-like UI in TouchDesigner */
+    /* Hide scrollbars by default until JS dynamic scrollbar injects if enabled */
     -ms-overflow-style: none;
     scrollbar-width: none;
-}
-
-body::-webkit-scrollbar {
-    display: none;
 }
 
 /* 
