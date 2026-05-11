@@ -1,58 +1,474 @@
+"""
+============================================================================
+TouchDesigner Web UI Plugin - Master Extension (master_ext.py)
+============================================================================
+Drop this extension onto the top-level Master COMP that controls the
+entire WEB Template project.
+
+REQUIRED CUSTOM PARAMETERS ON THIS COMP (create these manually BEFORE loading):
+  - Projectpath  (Str)   : Root path of the WEB Template project folder
+                            e.g., "C:/Users/sarpa/Desktop/WEB Template"
+
+This extension auto-creates parameter pages for ALL global settings:
+  - Theme Colors   → Color pickers for every theme color
+  - Typography     → Font name strings, font size sliders
+  - Cursor         → Toggle, color picker, size slider
+  - Scrollbar      → Toggle, color picker, width slider
+  - Transition     → Type menu, duration slider, easing menu
+  - Background     → Type menu, gradient colors, speed, etc.
+
+Every change is:
+  1. Written to core/master.json immediately
+  2. Pushed to ALL connected Web Render TOPs via executeJavaScript
+============================================================================
+"""
+
 import json
 import os
 
+
 class WebUIMasterExt:
-    """
-    WebUI_Master Extension
-    This extension sits on the Master COMP and manages the core/master.json file.
-    """
+
+    # -- Transition and Background type options -- #
+    TRANSITION_TYPES = [
+        'none', 'fade', 'slide-left', 'slide-right', 'slide-up', 'slide-down',
+        'zoom-in', 'zoom-out', 'flip-x', 'flip-y', 'blur',
+        'wipe-left', 'wipe-up', 'glitch', 'curtain'
+    ]
+    
+    EASING_TYPES = [
+        'ease', 'ease-in', 'ease-out', 'ease-in-out', 'linear',
+        'cubic-bezier(0.25, 0.8, 0.25, 1)'
+    ]
+    
+    BACKGROUND_TYPES = [
+        'solid', 'gradient', 'animated-gradient', 'image', 'video', 'particles'
+    ]
+
+    # ------------------------------------------------------------------ #
+    #   SETUP
+    # ------------------------------------------------------------------ #
+
     def __init__(self, ownerComp):
         self.ownerComp = ownerComp
-        print("WebUI_Master Initialized")
+        self._suppress_callbacks = False
+        self._web_render_tops = []  # Cache of connected Web Render TOPs
+        print("[WebUI Master] Extension initialized.")
 
-    def GetMasterJsonPath(self):
-        """Returns the absolute path to core/master.json based on the Project Path parameter."""
-        project_path = self.ownerComp.par.Projectpath.eval()
-        if not project_path:
+    # ------------------------------------------------------------------ #
+    #   HELPERS
+    # ------------------------------------------------------------------ #
+
+    def _getMasterJsonPath(self):
+        """Returns the absolute path to core/master.json."""
+        project = self.ownerComp.par.Projectpath.eval()
+        if not project:
             return None
-        return os.path.join(project_path, 'core', 'master.json')
+        return os.path.join(project, 'core', 'master.json')
 
-    def UpdateGlobalSettings(self):
-        """
-        Reads Custom Parameters from this COMP, updates master.json, 
-        and optionally sends an executeJavaScript command to all linked Web Render TOPs.
-        """
-        master_path = self.GetMasterJsonPath()
-        if not master_path or not os.path.exists(master_path):
-            print("Warning: master.json not found.")
-            return
-
-        # 1. Read existing data so we don't overwrite the theme colors
+    def _readMasterJson(self):
+        """Reads and returns master.json as a dict."""
+        path = self._getMasterJsonPath()
+        if not path or not os.path.exists(path):
+            return {}
         try:
-            with open(master_path, 'r') as f:
-                data = json.load(f)
+            with open(path, 'r', encoding='utf-8') as f:
+                return json.load(f)
         except Exception as e:
-            print(f"Error reading master.json: {e}")
+            print(f"[WebUI Master] Error reading master.json: {e}")
+            return {}
+
+    def _writeMasterJson(self, data):
+        """Writes a dict back to master.json."""
+        path = self._getMasterJsonPath()
+        if not path:
+            return
+        try:
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=4, ensure_ascii=False)
+        except Exception as e:
+            print(f"[WebUI Master] Error writing master.json: {e}")
+
+    def _execJSAll(self, js_code):
+        """
+        Executes JavaScript on ALL registered Web Render TOPs.
+        Call RegisterWebRenderTop() to add TOPs to the broadcast list.
+        """
+        for top_path in self._web_render_tops:
+            try:
+                top = op(top_path)
+                if top:
+                    top.executeJavaScript(js_code)
+            except Exception as e:
+                print(f"[WebUI Master] JS exec error on {top_path}: {e}")
+
+    def RegisterWebRenderTop(self, top_path):
+        """
+        Register a Web Render TOP to receive global settings broadcasts.
+        Call this from your panel COMP's init:
+          op('WebUI_Master').ext.WebUIMasterExt.RegisterWebRenderTop(op('webrender1').path)
+        """
+        if top_path not in self._web_render_tops:
+            self._web_render_tops.append(top_path)
+            print(f"[WebUI Master] Registered Web Render TOP: {top_path}")
+
+    def UnregisterWebRenderTop(self, top_path):
+        """Remove a Web Render TOP from the broadcast list."""
+        if top_path in self._web_render_tops:
+            self._web_render_tops.remove(top_path)
+
+    # ------------------------------------------------------------------ #
+    #   AUTO-BUILD PARAMETER PAGES FROM master.json
+    # ------------------------------------------------------------------ #
+
+    def BuildParameters(self):
+        """
+        Reads master.json and creates Custom Parameter pages for every
+        configurable setting. Call this once on project startup.
+        """
+        data = self._readMasterJson()
+        if not data:
+            print("[WebUI Master] Warning: master.json is empty or missing.")
             return
 
-        # 2. Update with TouchDesigner Parameters
-        # Assuming you created Custom Parameters like 'Showcursor' and 'Cursorcolor'
-        if hasattr(self.ownerComp.par, 'Showcursor'):
-            data.setdefault("cursor", {})["enabled"] = self.ownerComp.par.Showcursor.eval()
+        self._suppress_callbacks = True
+        
+        try:
+            # ---- Clear old auto-generated pages ---- #
+            auto_pages = ['Themecolors', 'Typography', 'Cursor', 'Scrollbar', 'Transition', 'Background']
+            for page_name in auto_pages:
+                try:
+                    for p in self.ownerComp.customPages:
+                        if p.name.lower() == page_name.lower():
+                            p.destroy()
+                except Exception:
+                    pass
+
+            # =================== THEME COLORS ========================== #
+            colors = data.get('theme', {}).get('colors', {})
+            if colors:
+                page = self.ownerComp.appendCustomPage('Themecolors')
+                for key, value in colors.items():
+                    par = page.appendStr(
+                        'Color' + key.capitalize(),
+                        label=self._camelToLabel(key)
+                    )
+                    if par and len(par) > 0:
+                        par[0].default = str(value)
+                        par[0].val = str(value)
+
+            # =================== TYPOGRAPHY ============================ #
+            typo = data.get('theme', {}).get('typography', {})
+            if typo:
+                page = self.ownerComp.appendCustomPage('Typography')
+                for key, value in typo.items():
+                    if key == 'scaleRatio':
+                        par = page.appendFloat(
+                            'Typo' + key.capitalize(),
+                            label=self._camelToLabel(key)
+                        )
+                        if par and len(par) > 0:
+                            par[0].default = float(value)
+                            par[0].val = float(value)
+                            par[0].min = 0.1
+                            par[0].max = 2.0
+                    else:
+                        par = page.appendStr(
+                            'Typo' + key.capitalize(),
+                            label=self._camelToLabel(key)
+                        )
+                        if par and len(par) > 0:
+                            par[0].default = str(value)
+                            par[0].val = str(value)
+
+            # ===================== CURSOR ============================== #
+            cursor = data.get('cursor', {})
+            if cursor:
+                page = self.ownerComp.appendCustomPage('Cursor')
+                
+                par = page.appendToggle('Cursorenabled', label='Show Cursor')
+                if par and len(par) > 0:
+                    par[0].default = bool(cursor.get('enabled', True))
+                    par[0].val = bool(cursor.get('enabled', True))
+                
+                par = page.appendStr('Cursorcolor', label='Cursor Color')
+                if par and len(par) > 0:
+                    par[0].default = cursor.get('color', '#00A19B')
+                    par[0].val = cursor.get('color', '#00A19B')
+                
+                par = page.appendStr('Cursorsize', label='Cursor Size')
+                if par and len(par) > 0:
+                    par[0].default = cursor.get('size', '20px')
+                    par[0].val = cursor.get('size', '20px')
+
+            # ==================== SCROLLBAR ============================ #
+            scrollbar = data.get('scrollbar', {})
+            if scrollbar:
+                page = self.ownerComp.appendCustomPage('Scrollbar')
+                
+                par = page.appendToggle('Scrollbarenabled', label='Show Scrollbar')
+                if par and len(par) > 0:
+                    par[0].default = bool(scrollbar.get('enabled', False))
+                    par[0].val = bool(scrollbar.get('enabled', False))
+                
+                par = page.appendStr('Scrollbarcolor', label='Scrollbar Color')
+                if par and len(par) > 0:
+                    par[0].default = scrollbar.get('color', '#00A19B')
+                    par[0].val = scrollbar.get('color', '#00A19B')
+                
+                par = page.appendStr('Scrollbarwidth', label='Scrollbar Width')
+                if par and len(par) > 0:
+                    par[0].default = scrollbar.get('width', '8px')
+                    par[0].val = scrollbar.get('width', '8px')
+
+            # ==================== TRANSITION =========================== #
+            transition = data.get('transition', {})
+            if transition:
+                page = self.ownerComp.appendCustomPage('Transition')
+                
+                par = page.appendMenu('Transitiontype', label='Transition Type')
+                if par and len(par) > 0:
+                    par[0].menuNames = self.TRANSITION_TYPES
+                    par[0].menuLabels = [t.replace('-', ' ').title() for t in self.TRANSITION_TYPES]
+                    current = transition.get('type', 'fade')
+                    par[0].default = current
+                    par[0].val = current
+                
+                par = page.appendStr('Transitionduration', label='Duration')
+                if par and len(par) > 0:
+                    par[0].default = transition.get('duration', '0.4s')
+                    par[0].val = transition.get('duration', '0.4s')
+                
+                par = page.appendMenu('Transitioneasing', label='Easing')
+                if par and len(par) > 0:
+                    par[0].menuNames = self.EASING_TYPES
+                    par[0].menuLabels = [e.title() if not e.startswith('cubic') else 'Custom Bezier' for e in self.EASING_TYPES]
+                    current = transition.get('easing', 'ease-in-out')
+                    par[0].default = current
+                    par[0].val = current
+
+            # ==================== BACKGROUND =========================== #
+            background = data.get('background', {})
+            if background:
+                page = self.ownerComp.appendCustomPage('Background')
+                
+                par = page.appendMenu('Bgtype', label='Background Type')
+                if par and len(par) > 0:
+                    par[0].menuNames = self.BACKGROUND_TYPES
+                    par[0].menuLabels = [t.replace('-', ' ').title() for t in self.BACKGROUND_TYPES]
+                    current = background.get('type', 'solid')
+                    par[0].default = current
+                    par[0].val = current
+                
+                config = background.get('config', {})
+                
+                # Gradient colors (stored as semicolon-separated string for TD)
+                colors = config.get('colors', ['#050505', '#0a1628', '#050505'])
+                par = page.appendStr('Bgcolors', label='Gradient Colors (;-separated)')
+                if par and len(par) > 0:
+                    color_str = ';'.join(colors)
+                    par[0].default = color_str
+                    par[0].val = color_str
+                
+                # Angle
+                par = page.appendFloat('Bgangle', label='Gradient Angle')
+                if par and len(par) > 0:
+                    par[0].default = float(config.get('angle', 135))
+                    par[0].val = float(config.get('angle', 135))
+                    par[0].min = 0
+                    par[0].max = 360
+                
+                # Speed
+                par = page.appendStr('Bgspeed', label='Animation Speed')
+                if par and len(par) > 0:
+                    par[0].default = config.get('speed', '15s')
+                    par[0].val = config.get('speed', '15s')
+                
+                # Image/Video source path
+                par = page.appendStr('Bgsrc', label='Image/Video Source')
+                if par and len(par) > 0:
+                    par[0].default = config.get('src', '')
+                    par[0].val = config.get('src', '')
+                
+                # Opacity
+                par = page.appendFloat('Bgopacity', label='Media Opacity')
+                if par and len(par) > 0:
+                    par[0].default = float(config.get('opacity', 1.0))
+                    par[0].val = float(config.get('opacity', 1.0))
+                    par[0].min = 0.0
+                    par[0].max = 1.0
+                
+                # Particle count
+                par = page.appendInt('Bgparticlecount', label='Particle Count')
+                if par and len(par) > 0:
+                    par[0].default = int(config.get('count', 50))
+                    par[0].val = int(config.get('count', 50))
+                    par[0].min = 1
+                    par[0].max = 200
+
+            print(f"[WebUI Master] Parameters built from master.json.")
+
+        finally:
+            self._suppress_callbacks = False
+
+    def _camelToLabel(self, name):
+        """Converts camelCase to a human-readable label: textPrimary → Text Primary"""
+        result = name[0].upper()
+        for c in name[1:]:
+            if c.isupper():
+                result += ' '
+            result += c
+        return result
+
+    # ------------------------------------------------------------------ #
+    #   PARAMETER VALUE CHANGE HANDLER
+    # ------------------------------------------------------------------ #
+
+    def onParValueChange(self, par, prev):
+        """
+        Called by TouchDesigner whenever any Custom Parameter on this COMP changes.
+        Routes the change to master.json and pushes it live to all web pages.
+
+        IMPORTANT: Wire this up in the COMP's callbacks:
+          def onParValueChange(par, prev):
+              ext.WebUIMasterExt.onParValueChange(par, prev)
+        """
+        if self._suppress_callbacks:
+            return
+
+        par_name = par.name
+        new_value = par.eval()
+        page_name = par.page.name.lower() if par.page else ''
+        
+        data = self._readMasterJson()
+        
+        # ----- THEME COLORS ----- #
+        if page_name == 'themecolors':
+            # Par name is like 'Colortextprimary' → strip 'Color' prefix
+            json_key = par_name[5:]  # Remove 'Color'
+            # Re-camelCase it: 'Textprimary' → 'textPrimary'
+            json_key = json_key[0].lower() + json_key[1:]
             
-        if hasattr(self.ownerComp.par, 'Showscrollbar'):
-            data.setdefault("scrollbar", {})["enabled"] = self.ownerComp.par.Showscrollbar.eval()
+            data.setdefault('theme', {}).setdefault('colors', {})[json_key] = new_value
+            self._writeMasterJson(data)
+            
+            theme_payload = json.dumps(data.get('theme', {}))
+            self._execJSAll(f"window.TDUI.setTheme({theme_payload})")
 
-        # 3. Write back to disk
-        try:
-            with open(master_path, 'w') as f:
-                json.dump(data, f, indent=4)
-            print("Successfully updated master.json")
-        except Exception as e:
-            print(f"Error writing master.json: {e}")
+        # ----- TYPOGRAPHY ----- #
+        elif page_name == 'typography':
+            json_key = par_name[4:]  # Remove 'Typo'
+            json_key = json_key[0].lower() + json_key[1:]
+            
+            # Handle scaleRatio as float
+            val = new_value
+            if json_key == 'scaleratio':
+                json_key = 'scaleRatio'
+                val = float(new_value)
+            
+            data.setdefault('theme', {}).setdefault('typography', {})[json_key] = val
+            self._writeMasterJson(data)
+            
+            theme_payload = json.dumps(data.get('theme', {}))
+            self._execJSAll(f"window.TDUI.setTheme({theme_payload})")
 
-        # 4. (Optional) Real-time update
-        # If you have a Web Render TOP inside a panel COMP connected to this, 
-        # you can loop through them and send the JSON via Javascript:
-        # json_string = json.dumps(data)
-        # op('my_web_render').executeJavaScript(f"window.TDUI.applyGlobalSettings({json_string})")
+        # ----- CURSOR ----- #
+        elif page_name == 'cursor':
+            cursor = data.setdefault('cursor', {})
+            if par_name == 'Cursorenabled':
+                cursor['enabled'] = bool(new_value)
+            elif par_name == 'Cursorcolor':
+                cursor['color'] = str(new_value)
+            elif par_name == 'Cursorsize':
+                cursor['size'] = str(new_value)
+            
+            self._writeMasterJson(data)
+            master_payload = json.dumps(data)
+            self._execJSAll(f"window.TDUI.applyGlobalSettings({master_payload})")
+
+        # ----- SCROLLBAR ----- #
+        elif page_name == 'scrollbar':
+            scrollbar = data.setdefault('scrollbar', {})
+            if par_name == 'Scrollbarenabled':
+                scrollbar['enabled'] = bool(new_value)
+            elif par_name == 'Scrollbarcolor':
+                scrollbar['color'] = str(new_value)
+            elif par_name == 'Scrollbarwidth':
+                scrollbar['width'] = str(new_value)
+            
+            self._writeMasterJson(data)
+            master_payload = json.dumps(data)
+            self._execJSAll(f"window.TDUI.applyGlobalSettings({master_payload})")
+
+        # ----- TRANSITION ----- #
+        elif page_name == 'transition':
+            transition = data.setdefault('transition', {})
+            if par_name == 'Transitiontype':
+                transition['type'] = str(new_value)
+            elif par_name == 'Transitionduration':
+                transition['duration'] = str(new_value)
+            elif par_name == 'Transitioneasing':
+                transition['easing'] = str(new_value)
+            
+            self._writeMasterJson(data)
+            trans_payload = json.dumps(transition)
+            self._execJSAll(f"window.TDTransitions.init({trans_payload})")
+
+        # ----- BACKGROUND ----- #
+        elif page_name == 'background':
+            bg = data.setdefault('background', {'type': 'solid', 'config': {}})
+            config = bg.setdefault('config', {})
+            
+            if par_name == 'Bgtype':
+                bg['type'] = str(new_value)
+            elif par_name == 'Bgcolors':
+                # Parse semicolon-separated color string back to list
+                config['colors'] = [c.strip() for c in str(new_value).split(';') if c.strip()]
+            elif par_name == 'Bgangle':
+                config['angle'] = float(new_value)
+            elif par_name == 'Bgspeed':
+                config['speed'] = str(new_value)
+            elif par_name == 'Bgsrc':
+                config['src'] = str(new_value)
+            elif par_name == 'Bgopacity':
+                config['opacity'] = float(new_value)
+            elif par_name == 'Bgparticlecount':
+                config['count'] = int(new_value)
+            
+            self._writeMasterJson(data)
+            bg_payload = json.dumps(bg)
+            self._execJSAll(f"window.TDBackgrounds.init({bg_payload}, null)")
+
+    # ------------------------------------------------------------------ #
+    #   PUSH ALL SETTINGS TO WEB (Full refresh)
+    # ------------------------------------------------------------------ #
+
+    def PushAllToWeb(self):
+        """
+        Reads the current master.json and pushes ALL settings to ALL
+        registered Web Render TOPs. Use this for a full refresh.
+        """
+        data = self._readMasterJson()
+        if not data:
+            return
+
+        # Theme
+        if data.get('theme'):
+            payload = json.dumps(data['theme'])
+            self._execJSAll(f"window.TDUI.setTheme({payload})")
+
+        # Global settings (cursor, scrollbar)
+        master_payload = json.dumps(data)
+        self._execJSAll(f"window.TDUI.applyGlobalSettings({master_payload})")
+
+        # Transition
+        if data.get('transition'):
+            payload = json.dumps(data['transition'])
+            self._execJSAll(f"window.TDTransitions.init({payload})")
+
+        # Background
+        if data.get('background'):
+            payload = json.dumps(data['background'])
+            self._execJSAll(f"window.TDBackgrounds.init({payload}, null)")
+
+        print("[WebUI Master] Full settings push complete.")
