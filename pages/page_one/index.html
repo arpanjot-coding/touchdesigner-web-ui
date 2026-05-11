@@ -58,12 +58,12 @@
 
         <!-- COMPONENT: BUTTON GROUP -->
         <div class="td-comp td-btn-group" data-td-component="button-group" data-td-id="nav_buttons" style="justify-content: space-between; width: 100%; margin-top: 2rem;">
-            <button data-td-id="prev_btn" data-td-type="buttons" class="td-btn" 
-                    onclick="window.TDUI.navigateToPage('../start_page/index.html')">
+            <button data-td-id="prev_btn" data-td-type="buttons" data-td-action="page:start_page" class="td-btn" 
+                    onclick="window.TDUI.buttonPressed(this)">
                 PREVIOUS
             </button>
-            <button data-td-id="next_btn" data-td-type="buttons" class="td-btn" 
-                    onclick="window.TDUI.navigateToPage('../end_page/index.html')">
+            <button data-td-id="next_btn" data-td-type="buttons" data-td-action="page:end_page" class="td-btn" 
+                    onclick="window.TDUI.buttonPressed(this)">
                 NEXT PAGE
             </button>
         </div>

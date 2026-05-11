@@ -91,16 +91,4 @@ def onStart():
     print("[WebUI] Startup complete.")
 
 
-# =========================================================================
-# 5. SELECTPAGE PARAMETER CALLBACK (Optional)
-# =========================================================================
-# If you want the Panel COMP to auto-navigate when Selectpage changes:
 
-def onSelectpageChange(par, prev):
-    """
-    Trigger page navigation when the Selectpage dropdown changes.
-    Add this logic inside the Panel COMP's onParValueChange callback.
-    """
-    if par.name == 'Selectpage':
-        if hasattr(par.owner.ext, 'WebUIPanelExt'):
-            par.owner.ext.WebUIPanelExt.OnPageChanged()

@@ -250,39 +250,61 @@ window.TDUI = {
     },
     
     /**
-     * 8. NAVIGATION HELPER
-     * When running inside TouchDesigner (cefQuery available):
-     *   - Sends a "navigating:" signal to TD and STOPS. 
-     *   - TD receives the pulse and decides when to navigate.
-     * When running in a normal browser (local testing):
-     *   - Falls back to standard browser navigation.
-     * @param {string} targetPage - URL to navigate to
+     * 8. BUTTON EVENT BRIDGE
+     * Reports button clicks back to TouchDesigner via cefQuery.
+     * TouchDesigner stays in full control — this just signals what was pressed.
+     * 
+     * Two modes (set via data-td-action attribute on the HTML element):
+     *   - "pulse"          → Simple bool: "a button was pressed"
+     *   - "page:page_name" → Sends the target page name back to TD
+     * 
+     * cefQuery messages sent:
+     *   - Pulse mode: "button:<button_id>:pulse"
+     *   - Page mode:  "button:<button_id>:page:<page_name>"
+     * 
+     * When running in a normal browser (no cefQuery), falls back to
+     * standard browser navigation for local dev/testing.
+     * 
+     * @param {HTMLElement} element - The button element that was clicked
      */
-    navigateToPage: function(targetPage) {
+    buttonPressed: function(element) {
+        const buttonId = element.getAttribute('data-td-id') || 'unknown';
+        const action = element.getAttribute('data-td-action') || 'pulse';
+
         if (window.cefQuery) {
-            // Inside TouchDesigner — just signal, don't navigate
-            // TD's panel_ext.py will pulse Navnext/Navprev and 
-            // call GoToTarget() when ready
+            // Inside TouchDesigner — report the event, don't navigate
             const sendSignal = () => {
-                window.cefQuery({ request: "navigating:" + targetPage });
-                console.log("TDUI: Navigation signal sent to TD → " + targetPage);
-                // Do NOT navigate — TD is in control
+                let message;
+                if (action.startsWith('page:')) {
+                    const pageName = action.substring(5);  // Strip "page:" prefix
+                    message = "button:" + buttonId + ":page:" + pageName;
+                } else {
+                    message = "button:" + buttonId + ":pulse";
+                }
+                window.cefQuery({ request: message });
+                console.log("TDUI: Button event sent to TD → " + message);
             };
 
-            // Play exit transition before sending signal
+            // Play exit transition before sending signal (visual polish)
             if (window.TDTransitions) {
                 window.TDTransitions.exit(sendSignal);
             } else {
                 sendSignal();
             }
         } else {
-            // Normal browser (local dev/testing) — navigate directly
-            const navFunc = () => { window.location.href = targetPage; };
+            // Normal browser (local dev/testing) — navigate if page mode
+            if (action.startsWith('page:')) {
+                const pageName = action.substring(5);
+                const navUrl = '../' + pageName + '/index.html';
+                const navFunc = () => { window.location.href = navUrl; };
 
-            if (window.TDTransitions) {
-                window.TDTransitions.exit(navFunc);
+                if (window.TDTransitions) {
+                    window.TDTransitions.exit(navFunc);
+                } else {
+                    navFunc();
+                }
             } else {
-                navFunc();
+                console.log("TDUI: Button pulse (local dev) → " + buttonId);
             }
         }
     }

@@ -34,7 +34,6 @@ class WebUIPanelExt:
         self.ownerComp = ownerComp
         self._schema = None            # Cached schema from the last page load
         self._suppress_callbacks = False  # Guard to prevent loops during bulk updates
-        self._nav_target = ''          # Stores the pending navigation URL
         print("[WebUI Panel] Extension initialized.")
 
     # ------------------------------------------------------------------ #
@@ -118,7 +117,7 @@ class WebUIPanelExt:
         
         try:
             # ---- Destroy old auto-generated pages (keep built-in ones) ---- #
-            auto_page_names = ['Navigation', 'Content', 'Positions', 'Animations', 'Pagesettings']
+            auto_page_names = ['Content', 'Positions', 'Animations', 'Pagesettings', 'Buttons']
             for page_name in auto_page_names:
                 try:
                     existing = self.ownerComp.customPages
@@ -225,56 +224,39 @@ class WebUIPanelExt:
                     par_info[0].val = comp_list
                     par_info[0].readOnly = True
 
-            # ================ NAVIGATION PAGE ============================ #
-            nav_page = self.ownerComp.appendCustomPage('Navigation')
+            # =================== BUTTONS PAGE ============================ #
+            buttons_page = self.ownerComp.appendCustomPage('Buttons')
             
-            # Pulse parameters — momentary True when user clicks a nav button
-            par_next = nav_page.appendPulse(
-                'Navnext',
-                label='Next Page Pressed'
+            # Pulse: fires every time ANY button is clicked
+            buttons_page.appendPulse(
+                'Buttonpressed',
+                label='Button Pressed'
             )
-
-            par_prev = nav_page.appendPulse(
-                'Navprev',
-                label='Prev Page Pressed'
-            )
-
-            # Generic button press pulse (for any button)
-            par_btn = nav_page.appendPulse(
-                'Navbtnpressed',
-                label='Any Button Pressed'
-            )
-
-            # Read-only: shows what URL the user tried to navigate to
-            par_target = nav_page.appendStr(
-                'Navtarget',
-                label='Target URL (Read-Only)'
-            )
-            if par_target and len(par_target) > 0:
-                par_target[0].default = ''
-                par_target[0].val = ''
-                par_target[0].readOnly = True
             
-            # Read-only: shows the extracted folder name
-            par_folder = nav_page.appendStr(
-                'Navtargetfolder',
-                label='Target Folder (Read-Only)'
+            # Read-only: shows the data-td-id of the last clicked button
+            par_bid = buttons_page.appendStr(
+                'Lastbuttonid',
+                label='Last Button ID (Read-Only)'
             )
-            if par_folder and len(par_folder) > 0:
-                par_folder[0].default = ''
-                par_folder[0].val = ''
-                par_folder[0].readOnly = True
-
-            # Button to confirm navigation (user presses this in TD to go)
-            par_go = nav_page.appendPulse(
-                'Navgo',
-                label='Go To Target Page'
+            if par_bid and len(par_bid) > 0:
+                par_bid[0].default = ''
+                par_bid[0].val = ''
+                par_bid[0].readOnly = True
+            
+            # Read-only: shows the target page name (empty for pulse-only buttons)
+            par_tp = buttons_page.appendStr(
+                'Targetpage',
+                label='Target Page (Read-Only)'
             )
+            if par_tp and len(par_tp) > 0:
+                par_tp[0].default = ''
+                par_tp[0].val = ''
+                par_tp[0].readOnly = True
 
             print(f"[WebUI Panel] Built {len(all_ids)} content params, "
                   f"{len(all_ids)} position pairs, "
                   f"{len(anim_data)} animation params, "
-                  f"+ navigation pulse controls.")
+                  f"+ button event controls.")
 
         finally:
             self._suppress_callbacks = False
@@ -395,11 +377,7 @@ class WebUIPanelExt:
                 data['background'] = {'type': new_value, 'config': {}}
                 self._writePageJson(data)
 
-        # ----- NAVIGATION parameters ----- #
-        elif page == 'navigation':
-            if par_name == 'Navgo':
-                # User pressed "Go To Target Page" in TD
-                self.GoToTarget()
+
 
     # ------------------------------------------------------------------ #
     #   CEF QUERY HANDLER (Messages FROM the web page)
@@ -416,7 +394,6 @@ class WebUIPanelExt:
         
         Expected messages:
           "schema:{...}"       → Auto-build parameters
-          "navigating:url"     → Sync page selection
           "tab_changed:..."    → Tab panel event
           "accordion_toggled:..."  → Accordion event
         """
@@ -431,47 +408,28 @@ class WebUIPanelExt:
             except json.JSONDecodeError as e:
                 print(f"[WebUI Panel] Schema parse error: {e}")
             
-        elif request.startswith("navigating:"):
-            target_url = request[len("navigating:"):]
-            print(f"[WebUI Panel] Navigation button pressed → {target_url}")
+        elif request.startswith("button:"):
+            # Format: "button:<button_id>:pulse" or "button:<button_id>:page:<page_name>"
+            parts = request.split(":")
+            button_id = parts[1] if len(parts) >= 2 else 'unknown'
+            action = parts[2] if len(parts) >= 3 else 'pulse'
+            target_page = parts[3] if len(parts) >= 4 and action == 'page' else ''
             
-            # Extract folder name from relative URL
-            # e.g., "../page_one/index.html" → "page_one"
-            if '/pages/' in target_url:
-                folder = target_url.split('/pages/')[1].split('/')[0]
-            else:
-                parts = target_url.replace('\\', '/').rstrip('/').split('/')
-                folder = parts[-2] if len(parts) >= 2 else parts[-1].replace('.html', '')
+            print(f"[WebUI Panel] Button pressed: id={button_id}, action={action}, target={target_page}")
             
-            # Store the target (do NOT navigate yet — TD decides when)
-            self._nav_target = target_url
-            
-            # Update the read-only target parameters so the user can see them
+            # Update the read-only parameters so TD can see what was pressed
             self._suppress_callbacks = True
             try:
-                if hasattr(self.ownerComp.par, 'Navtarget'):
-                    self.ownerComp.par.Navtarget = target_url
-                if hasattr(self.ownerComp.par, 'Navtargetfolder'):
-                    self.ownerComp.par.Navtargetfolder = folder
+                if hasattr(self.ownerComp.par, 'Lastbuttonid'):
+                    self.ownerComp.par.Lastbuttonid = button_id
+                if hasattr(self.ownerComp.par, 'Targetpage'):
+                    self.ownerComp.par.Targetpage = target_page
             finally:
                 self._suppress_callbacks = False
             
-            # Pulse the appropriate direction parameter
-            # Detect direction: check for 'prev' in the URL path or button context
-            # Also treat navigating back to start_page as "prev"
-            is_prev = ('prev' in target_url.lower() or folder == 'start_page')
-            is_next = not is_prev
-            
-            if is_next and hasattr(self.ownerComp.par, 'Navnext'):
-                self.ownerComp.par.Navnext.pulse()
-                print(f"[WebUI Panel] ▶ Navnext PULSED (target: {folder})")
-            elif is_prev and hasattr(self.ownerComp.par, 'Navprev'):
-                self.ownerComp.par.Navprev.pulse()
-                print(f"[WebUI Panel] ◀ Navprev PULSED (target: {folder})")
-            
-            # Always pulse the generic button-press parameter
-            if hasattr(self.ownerComp.par, 'Navbtnpressed'):
-                self.ownerComp.par.Navbtnpressed.pulse()
+            # Pulse the button-pressed parameter
+            if hasattr(self.ownerComp.par, 'Buttonpressed'):
+                self.ownerComp.par.Buttonpressed.pulse()
 
         elif request.startswith("tab_changed:"):
             parts = request.split(":")
@@ -488,71 +446,7 @@ class WebUIPanelExt:
         else:
             print(f"[WebUI Panel] Unknown cefQuery: {request[:80]}")
 
-    # ------------------------------------------------------------------ #
-    #   NAVIGATION CONTROL
-    # ------------------------------------------------------------------ #
 
-    def GoToTarget(self):
-        """
-        Actually navigate to the stored target URL.
-        Call this from TD when you're ready to change pages.
-        
-        Typical usage:
-          - Wire a CHOP Execute to Navnext pulse → call GoToTarget()
-          - Or press the "Go To Target Page" pulse button manually
-        """
-        if not self._nav_target:
-            print("[WebUI Panel] No pending navigation target.")
-            return
-        
-        target = self._nav_target
-        print(f"[WebUI Panel] Executing navigation → {target}")
-        
-        # Extract folder name for Selectpage
-        if '/pages/' in target:
-            folder = target.split('/pages/')[1].split('/')[0]
-        else:
-            parts = target.replace('\\', '/').rstrip('/').split('/')
-            folder = parts[-2] if len(parts) >= 2 else parts[-1].replace('.html', '')
-        
-        # Update Selectpage and navigate
-        self.ownerComp.par.Selectpage = folder
-        self.OnPageChanged()
-        
-        # Clear the pending target
-        self._nav_target = ''
-
-    # ------------------------------------------------------------------ #
-    #   PAGE CHANGE HANDLER
-    # ------------------------------------------------------------------ #
-
-    def OnPageChanged(self):
-        """
-        Call this when the Selectpage parameter changes (e.g., via a 
-        parameter callback or a script trigger).
-        
-        It navigates the Web Render TOP to the new page and the schema 
-        callback will auto-rebuild the parameters.
-        """
-        page = self.ownerComp.par.Selectpage.eval()
-        project = self._getProjectPath()
-        
-        if not page or not project:
-            return
-        
-        url = os.path.join(project, 'pages', page, 'index.html')
-        # Normalize path separators for the web renderer
-        url = url.replace('\\', '/')
-        
-        web = self._getWebRenderTop()
-        if web:
-            # Set the URL parameter on the Web Render TOP
-            try:
-                web.par.url = url
-                print(f"[WebUI Panel] Navigated to: {page}")
-            except Exception:
-                # Fallback: try executeJavaScript navigation
-                self._execJS(f"window.location.href = '{url}'")
 
     # ------------------------------------------------------------------ #
     #   MANUAL REFRESH
