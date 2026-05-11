@@ -53,6 +53,7 @@ class WebUIMasterExt:
         self.ownerComp = ownerComp
         self._suppress_callbacks = False
         self._web_render_tops = []  # Cache of connected Web Render TOPs
+        self._par_to_json = {}     # Reverse lookup: sanitized par name → original JSON key
         print("[WebUI Master] Extension initialized.")
 
     # ------------------------------------------------------------------ #
@@ -149,8 +150,10 @@ class WebUIMasterExt:
             if colors:
                 page = self.ownerComp.appendCustomPage('Themecolors')
                 for key, value in colors.items():
+                    san_name = self._sanitizeParName('Color', key)
+                    self._par_to_json[san_name] = ('colors', key)
                     par = page.appendStr(
-                        'Color' + key.capitalize(),
+                        san_name,
                         label=self._camelToLabel(key)
                     )
                     if par and len(par) > 0:
@@ -162,9 +165,11 @@ class WebUIMasterExt:
             if typo:
                 page = self.ownerComp.appendCustomPage('Typography')
                 for key, value in typo.items():
+                    san_name = self._sanitizeParName('Typo', key)
+                    self._par_to_json[san_name] = ('typography', key)
                     if key == 'scaleRatio':
                         par = page.appendFloat(
-                            'Typo' + key.capitalize(),
+                            san_name,
                             label=self._camelToLabel(key)
                         )
                         if par and len(par) > 0:
@@ -174,7 +179,7 @@ class WebUIMasterExt:
                             par[0].max = 2.0
                     else:
                         par = page.appendStr(
-                            'Typo' + key.capitalize(),
+                            san_name,
                             label=self._camelToLabel(key)
                         )
                         if par and len(par) > 0:
@@ -320,6 +325,24 @@ class WebUIMasterExt:
             result += c
         return result
 
+    def _sanitizeParName(self, prefix, key):
+        """
+        Creates a valid TouchDesigner parameter name from a prefix and JSON key.
+        TD rules: Start with uppercase, then lowercase letters and numbers only.
+        Cannot end with digits.
+        e.g. ('Color', 'textPrimary') → 'Colortextprimary'
+        """
+        raw = prefix + key
+        # Remove non-alphanumeric characters
+        clean = ''.join(c for c in raw if c.isalnum())
+        # Ensure starts with uppercase, rest lowercase
+        if clean:
+            clean = clean[0].upper() + clean[1:].lower()
+        # Strip trailing digits (TD rule)
+        while clean and clean[-1].isdigit():
+            clean = clean[:-1]
+        return clean if clean else 'Param'
+
     # ------------------------------------------------------------------ #
     #   PARAMETER VALUE CHANGE HANDLER
     # ------------------------------------------------------------------ #
@@ -344,10 +367,12 @@ class WebUIMasterExt:
         
         # ----- THEME COLORS ----- #
         if page_name == 'themecolors':
-            # Par name is like 'Colortextprimary' → strip 'Color' prefix
-            json_key = par_name[5:]  # Remove 'Color'
-            # Re-camelCase it: 'Textprimary' → 'textPrimary'
-            json_key = json_key[0].lower() + json_key[1:]
+            # Use reverse lookup to get original JSON key
+            if par_name in self._par_to_json:
+                _, json_key = self._par_to_json[par_name]
+            else:
+                json_key = par_name[5:]  # Fallback: strip 'Color'
+                json_key = json_key[0].lower() + json_key[1:]
             
             data.setdefault('theme', {}).setdefault('colors', {})[json_key] = new_value
             self._writeMasterJson(data)
@@ -357,8 +382,11 @@ class WebUIMasterExt:
 
         # ----- TYPOGRAPHY ----- #
         elif page_name == 'typography':
-            json_key = par_name[4:]  # Remove 'Typo'
-            json_key = json_key[0].lower() + json_key[1:]
+            if par_name in self._par_to_json:
+                _, json_key = self._par_to_json[par_name]
+            else:
+                json_key = par_name[4:]  # Fallback: strip 'Typo'
+                json_key = json_key[0].lower() + json_key[1:]
             
             # Handle scaleRatio as float
             val = new_value
