@@ -193,8 +193,8 @@ class WebUIMasterExt:
                 
                 par = page.appendToggle('Cursorenabled', label='Show Cursor')
                 if par and len(par) > 0:
-                    par[0].default = bool(cursor.get('enabled', True))
-                    par[0].val = bool(cursor.get('enabled', True))
+                    par[0].default = int(cursor.get('enabled', True))
+                    par[0].val = int(cursor.get('enabled', True))
                 
                 par = page.appendStr('Cursorcolor', label='Cursor Color')
                 if par and len(par) > 0:
@@ -213,8 +213,8 @@ class WebUIMasterExt:
                 
                 par = page.appendToggle('Scrollbarenabled', label='Show Scrollbar')
                 if par and len(par) > 0:
-                    par[0].default = bool(scrollbar.get('enabled', False))
-                    par[0].val = bool(scrollbar.get('enabled', False))
+                    par[0].default = int(scrollbar.get('enabled', False))
+                    par[0].val = int(scrollbar.get('enabled', False))
                 
                 par = page.appendStr('Scrollbarcolor', label='Scrollbar Color')
                 if par and len(par) > 0:
