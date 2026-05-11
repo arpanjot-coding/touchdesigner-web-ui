@@ -183,6 +183,15 @@ p {
     to { opacity: 1; transform: translateY(0); }
 }
 
+/* 
+ * UTILITY CLASSES
+ */
+.glow-text {
+    text-shadow: 0 0 10px var(--td-accent-primary), 
+                 0 0 20px var(--td-accent-primary), 
+                 0 0 30px var(--td-accent-secondary);
+}
+
 /**
  * ==========================================
  * GLOBAL SETTINGS OVERRIDES

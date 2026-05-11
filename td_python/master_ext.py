@@ -38,10 +38,10 @@ class WebUIMasterExt:
         # 2. Update with TouchDesigner Parameters
         # Assuming you created Custom Parameters like 'Showcursor' and 'Cursorcolor'
         if hasattr(self.ownerComp.par, 'Showcursor'):
-            data["cursor"]["enabled"] = self.ownerComp.par.Showcursor.eval()
+            data.setdefault("cursor", {})["enabled"] = self.ownerComp.par.Showcursor.eval()
             
         if hasattr(self.ownerComp.par, 'Showscrollbar'):
-            data["scrollbar"]["enabled"] = self.ownerComp.par.Showscrollbar.eval()
+            data.setdefault("scrollbar", {})["enabled"] = self.ownerComp.par.Showscrollbar.eval()
 
         # 3. Write back to disk
         try:

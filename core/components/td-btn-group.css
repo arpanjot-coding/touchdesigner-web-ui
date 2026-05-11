@@ -1,0 +1,25 @@
+/**
+ * ============================================================================
+ * Component: Button Group
+ * ============================================================================
+ */
+
+.td-btn-group {
+    display: flex;
+    gap: 1.5rem;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.td-btn-group[data-td-layout="column"] {
+    flex-direction: column;
+    align-items: center;
+}
+
+.td-btn-group[data-td-align="left"] {
+    justify-content: flex-start;
+}
+
+.td-btn-group[data-td-align="right"] {
+    justify-content: flex-end;
+}

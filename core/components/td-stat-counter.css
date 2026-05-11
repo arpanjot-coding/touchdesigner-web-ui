@@ -1,0 +1,38 @@
+/**
+ * ============================================================================
+ * Component: Stat Counter
+ * ============================================================================
+ */
+
+.td-stat-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4rem;
+    margin: 2rem 0;
+}
+
+.td-stat-counter {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+}
+
+.td-stat-value {
+    font-family: var(--td-font-heading);
+    font-size: calc(var(--td-header-font-size) * 1.5);
+    font-weight: 900;
+    color: var(--td-text-primary);
+    text-shadow: 0 0 15px var(--td-accent-primary);
+    line-height: 1;
+    margin-bottom: 0.5rem;
+}
+
+.td-stat-label {
+    font-family: var(--td-font-heading);
+    font-size: var(--td-base-font-size);
+    color: var(--td-accent-secondary);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+}

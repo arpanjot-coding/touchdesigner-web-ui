@@ -1,0 +1,49 @@
+/**
+ * ============================================================================
+ * Component: Tab Panel
+ * ============================================================================
+ */
+
+.td-tab-panel {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+}
+
+.td-tab-headers {
+    display: flex;
+    border-bottom: 2px solid var(--td-accent-secondary);
+    margin-bottom: 2rem;
+    gap: 1rem;
+}
+
+.td-tab-header {
+    padding: 1rem 2rem;
+    font-family: var(--td-font-heading);
+    font-size: 1.1rem;
+    color: var(--td-text-secondary);
+    text-transform: uppercase;
+    cursor: pointer;
+    border-bottom: 4px solid transparent;
+    transition: all 0.3s ease;
+}
+
+.td-tab-header:hover {
+    color: var(--td-text-primary);
+    background: rgba(255, 255, 255, 0.05);
+}
+
+.td-tab-header.active {
+    color: var(--td-accent-primary);
+    border-bottom-color: var(--td-accent-primary);
+    text-shadow: 0 0 10px rgba(0, 161, 155, 0.5);
+}
+
+.td-tab-content {
+    display: none;
+    animation: fadeIn 0.4s ease forwards;
+}
+
+.td-tab-content.active {
+    display: block;
+}

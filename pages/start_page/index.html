@@ -16,37 +16,34 @@
       PAGE SPECIFIC STYLES: 
       Put any layout overrides specific to this page here. 
     -->
+    <!-- 3. Page Specific Layout -->
     <link rel="stylesheet" href="start-style.css">
+    
+    <!-- 4. Global Core API, Transitions, and Backgrounds -->
+    <script src="../../core/js/td-transitions.js" defer></script>
+    <script src="../../core/js/td-backgrounds.js" defer></script>
+    <script src="../../core/js/td-core-api.js" defer></script>
 </head>
 <body>
-    <!-- THE WRAPPER: Essential for responsive centering -->
+    
+    <!-- MAIN CONTAINER -->
     <div class="td-container">
         
-        <!-- THE MAIN GLASS PANEL -->
-        <div class="td-panel" data-td-group="main_panel">
+        <!-- COMPONENT: HERO -->
+        <section class="td-comp td-hero" data-td-component="hero" data-td-id="start_hero">
+            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">FALLBACK TITLE</h1>
+            <h2 data-td-id="sub_title" data-td-type="headers">FALLBACK SUBTITLE</h2>
             
-            <!-- HEADERS -->
-            <!-- 
-              data-td-id: Unique ID mapped to the JSON file.
-              data-td-type: Tells TouchDesigner this is a "header" text field. 
-            -->
-            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">Fallback Title</h1>
-            <h2 data-td-id="sub_title" data-td-type="headers">Fallback Subtitle</h2>
-            
-            <!-- BODY CONTENT -->
-            <div class="content-box">
-                <p data-td-id="intro_text" data-td-type="bodies">Fallback Intro Text.</p>
-            </div>
-            
-            <!-- NAVIGATION CONTROLS -->
-            <div class="nav-controls" data-td-group="navigation">
-                <!-- 
-                  window.TDUI.navigateToPage: Use this instead of standard hrefs so 
-                  TouchDesigner receives a cefQuery event before the page changes.
-                -->
-                <button data-td-id="start_btn" data-td-type="buttons" class="td-btn" onclick="window.TDUI.navigateToPage('../page_one/index.html')">BEGIN</button>
-            </div>
-        </div>
+            <p data-td-id="intro_text" data-td-type="bodies">
+                Fallback Intro Text.
+            </p>
+
+            <button data-td-id="start_btn" data-td-type="buttons" class="td-btn" 
+                    onclick="window.TDUI.navigateToPage('../page_one/index.html')">
+                BEGIN
+            </button>
+        </section>
+
     </div>
 
     <!-- 

@@ -26,43 +26,50 @@
         <div class="header-section">
             <!-- 
               data-td-id: Unique ID mapped to the JSON file.
-              data-td-type: Tells TouchDesigner this is a "header" text field. 
-            -->
-            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">Fallback Title</h1>
-            <h2 data-td-id="sub_title" data-td-type="headers">Fallback Subtitle</h2>
-        </div>
+        <!-- COMPONENT: HERO (Compact) -->
+        <section class="td-comp td-hero" data-td-component="hero" data-td-id="page_hero" style="min-height: auto; padding: 1rem;">
+            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">FALLBACK TITLE</h1>
+            <h2 data-td-id="sub_title" data-td-type="headers">FALLBACK SUBTITLE</h2>
+        </section>
 
-        <!-- THE MAIN GLASS PANEL -->
-        <div class="td-panel" data-td-group="main_panel">
-            
-            <!-- CONTENT GRID: A custom layout defined in page_one-style.css -->
-            <div class="content-grid">
-                
-                <!-- BLOCK 1 -->
-                <div class="text-block">
-                    <!-- Note how h3 is used here based on the strict typography rules -->
-                    <h3 data-td-id="section_1_title" data-td-type="headers">Fallback Section</h3>
-                    <p data-td-id="body_1" data-td-type="bodies">Fallback body text. Overwritten by JSON.</p>
-                </div>
-                
-                <!-- BLOCK 2 -->
-                <div class="text-block">
-                    <h3 data-td-id="section_2_title" data-td-type="headers">Fallback Section</h3>
-                    <p data-td-id="body_2" data-td-type="bodies">Fallback body text 2.</p>
-                    <p data-td-id="body_3" data-td-type="bodies">Fallback body text 3.</p>
-                </div>
+        <!-- COMPONENT: STAT COUNTERS -->
+        <div class="td-comp td-stat-row" data-td-component="stat-counter" data-td-id="stats_row">
+            <div class="td-stat-counter">
+                <span data-td-id="stat_1_value" data-td-type="bodies" class="td-stat-value">0</span>
+                <span data-td-id="stat_1_label" data-td-type="bodies" class="td-stat-label">Metric</span>
+            </div>
+            <div class="td-stat-counter">
+                <span data-td-id="stat_2_value" data-td-type="bodies" class="td-stat-value">0</span>
+                <span data-td-id="stat_2_label" data-td-type="bodies" class="td-stat-label">Metric</span>
             </div>
         </div>
 
-        <!-- NAVIGATION CONTROLS -->
-        <div class="nav-controls" data-td-group="navigation">
-            <!-- 
-              window.TDUI.navigateToPage: Use this instead of standard hrefs so 
-              TouchDesigner receives a cefQuery event before the page changes.
-            -->
-            <button data-td-id="prev_btn" data-td-type="buttons" class="td-btn" onclick="window.TDUI.navigateToPage('../start_page/index.html')">PREVIOUS</button>
-            <button data-td-id="next_btn" data-td-type="buttons" class="td-btn" onclick="window.TDUI.navigateToPage('../end_page/index.html')">NEXT PAGE</button>
+        <!-- COMPONENT: TWO COLUMN CARDS -->
+        <div class="content-grid">
+            <div class="td-comp td-content-card" data-td-component="content-card" data-td-id="card_1">
+                <h3 data-td-id="section_1_title" data-td-type="headers">FALLBACK SECTION</h3>
+                <p data-td-id="section_1_body" data-td-type="bodies">Fallback body text. Overwritten by JSON.</p>
+            </div>
+            
+            <div class="td-comp td-content-card" data-td-component="content-card" data-td-id="card_2">
+                <h3 data-td-id="section_2_title" data-td-type="headers">FALLBACK SECTION</h3>
+                <p data-td-id="section_2_body" data-td-type="bodies">Fallback body text 2.</p>
+                <p data-td-id="section_2_body2" data-td-type="bodies">Fallback body text 3.</p>
+            </div>
         </div>
+
+        <!-- COMPONENT: BUTTON GROUP -->
+        <div class="td-comp td-btn-group" data-td-component="button-group" data-td-id="nav_buttons" style="justify-content: space-between; width: 100%; margin-top: 2rem;">
+            <button data-td-id="prev_btn" data-td-type="buttons" class="td-btn" 
+                    onclick="window.TDUI.navigateToPage('../start_page/index.html')">
+                PREVIOUS
+            </button>
+            <button data-td-id="next_btn" data-td-type="buttons" class="td-btn" 
+                    onclick="window.TDUI.navigateToPage('../end_page/index.html')">
+                NEXT PAGE
+            </button>
+        </div>
+
     </div>
 
     <!-- 

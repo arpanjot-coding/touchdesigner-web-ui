@@ -1,6 +1,8 @@
 import json
 import os
 
+import json
+
 class WebUIPanelExt:
     """
     WebUI_Panel Extension
@@ -26,23 +28,32 @@ class WebUIPanelExt:
 
     def UpdateContent(self, dict_key, new_value):
         """
-        Call this when a TouchDesigner Custom Parameter changes.
-        dict_key could be 'main_title' or 'spinSpeed'.
+        Called when a Custom Parameter changes.
+        Writes the change to the corresponding content.json and updates the DOM in real-time.
         """
-        json_path = self.GetPageJsonPath()
-        if not json_path or not os.path.exists(json_path):
+        # 1. Load the current JSON file
+        page_folder = self.ownerComp.par.Selectpage.eval()
+        json_path = f"pages/{page_folder}/content.json"
+        
+        if not os.path.exists(json_path):
+            print(f"Warning: {json_path} not found.")
             return
 
-        # 1. Read existing data
         with open(json_path, 'r') as f:
             data = json.load(f)
 
-        # 2. Find the key and update it
+        # 2. Find the key and update
         if dict_key in data.get("content", {}):
             data["content"][dict_key] = new_value
-            # Real-time Web Update
-            js_command = f"window.TDUI.setContent({{'{dict_key}': '{new_value}'}})"
-            op('webrender1').executeJavaScript(js_command)
+            json_payload = json.dumps({dict_key: new_value})
+            
+            # The JS API exposes window.TDUI.setContent(dict)
+            js_command = f"window.TDUI.setContent({json_payload})"
+            
+            try:
+                op('webrender1').executeJavaScript(js_command)
+            except Exception as e:
+                print(f"Error executing JS: {e}")
             
         elif dict_key in data.get("animations", {}):
             data["animations"][dict_key] = new_value
@@ -68,3 +79,6 @@ class WebUIPanelExt:
             target_page_url = request.split("navigating:")[1]
             print(f"User clicked to navigate to: {target_page_url}")
             # Extract folder name and update the Selectpage parameter so TD stays in sync!
+            if "/pages/" in target_page_url:
+                folder_name = target_page_url.split("/pages/")[1].split("/")[0]
+                self.ownerComp.par.Selectpage = folder_name

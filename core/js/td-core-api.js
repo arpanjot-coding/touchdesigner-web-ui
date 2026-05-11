@@ -18,24 +18,61 @@ window.TDUI = {
      * It then routes the data to the appropriate setter functions.
      */
     loadContentFromJson: async function() {
+        // Fallback loader for file:// protocol testing
+        const fetchJson = async (url) => {
+            try {
+                const res = await fetch(url);
+                if (res.ok) return await res.json();
+            } catch (e) {
+                // If fetch fails (CORS on file://), try XMLHttpRequest as fallback
+                return new Promise((resolve) => {
+                    const xhr = new XMLHttpRequest();
+                    xhr.overrideMimeType("application/json");
+                    xhr.open('GET', url, true);
+                    xhr.onreadystatechange = function () {
+                        if (xhr.readyState === 4 && (xhr.status === 200 || xhr.status === 0)) {
+                            try { resolve(JSON.parse(xhr.responseText)); } catch(err) { resolve(null); }
+                        } else if (xhr.readyState === 4) {
+                            resolve(null);
+                        }
+                    };
+                    xhr.send(null);
+                });
+            }
+            return null;
+        };
+
         try {
             // 1. Fetch Global Master Settings
-            const masterRes = await fetch('../../core/master.json').catch(() => null);
-            if (masterRes && masterRes.ok) {
-                const masterData = await masterRes.json();
+            const masterData = await fetchJson('../../core/master.json');
+            
+            // 2. Fetch Local Page Content
+            const localData = await fetchJson('content.json') || {};
+
+            // 3. Apply Settings
+            if (masterData) {
                 if (masterData.theme) window.TDUI.setTheme(masterData.theme);
                 window.TDUI.applyGlobalSettings(masterData);
+                
+                // Init Transitions
+                if (window.TDTransitions && masterData.transition) {
+                    window.TDTransitions.init(masterData.transition);
+                }
             }
 
-            // 2. Fetch Local Page Content (can override master theme)
-            const localRes = await fetch('content.json').catch(() => null);
-            if (localRes && localRes.ok) {
-                const data = await localRes.json();
-                if (data.theme) window.TDUI.setTheme(data.theme); // Local override
-                if (data.content) window.TDUI.setContent(data.content);
-                if (data.positions) window.TDUI.setPositions(data.positions);
-                if (data.animations) window.TDUI.setAnimations(data.animations);
+            // Local overrides
+            if (localData.theme) window.TDUI.setTheme(localData.theme);
+            if (localData.content) window.TDUI.setContent(localData.content);
+            if (localData.positions) window.TDUI.setPositions(localData.positions);
+            if (localData.animations) window.TDUI.setAnimations(localData.animations);
+            
+            // Init Backgrounds
+            if (window.TDBackgrounds) {
+                window.TDBackgrounds.init(masterData ? masterData.background : null, localData.background);
             }
+            
+            // Save settings for schema
+            this._currentMasterData = masterData || {};
             
             console.log("TDUI: Cascading JSON loaded successfully.");
         } catch (e) {
@@ -54,21 +91,29 @@ window.TDUI = {
      */
     getSchema: function() {
         const schema = {
-            headers: [], bodies: [], media: [], buttons: []
+            components: [],
+            elements: { headers: [], bodies: [], media: [], buttons: [] },
+            transition: this._currentMasterData?.transition || {},
+            background: this._currentMasterData?.background || {}
         };
         
-        document.querySelectorAll('[data-td-id]').forEach(el => {
+        // Find components
+        document.querySelectorAll('[data-td-component]').forEach(el => {
+            schema.components.push({
+                id: el.getAttribute('data-td-id'),
+                type: el.getAttribute('data-td-component')
+            });
+        });
+
+        // Find elements
+        document.querySelectorAll('[data-td-id]:not([data-td-component])').forEach(el => {
             const type = el.getAttribute('data-td-type');
             const id = el.getAttribute('data-td-id');
-            // Safely push the ID into the correct category array
-            if (schema[type]) {
-                schema[type].push(id);
-            } else {
-                console.warn(`TDUI: Element [data-td-id="${id}"] has a missing or invalid data-td-type attribute.`);
+            if (schema.elements[type]) {
+                schema.elements[type].push(id);
             }
         });
         
-        // If loaded inside TouchDesigner's Web Render TOP, send the schema
         if (window.cefQuery) window.cefQuery({ request: "schema:" + JSON.stringify(schema) });
         return schema;
     },
@@ -211,12 +256,19 @@ window.TDUI = {
      * @param {string} targetPage - URL to navigate to
      */
     navigateToPage: function(targetPage) {
-        if (window.cefQuery) {
-            window.cefQuery({ request: "navigating:" + targetPage });
-            // 50ms timeout prevents CEF race condition where synchronous navigation kills the IPC message
-            setTimeout(() => { window.location.href = targetPage; }, 50);
+        const navFunc = () => {
+            if (window.cefQuery) {
+                window.cefQuery({ request: "navigating:" + targetPage });
+                setTimeout(() => { window.location.href = targetPage; }, 50);
+            } else {
+                window.location.href = targetPage;
+            }
+        };
+
+        if (window.TDTransitions) {
+            window.TDTransitions.exit(navFunc);
         } else {
-            window.location.href = targetPage;
+            navFunc();
         }
     }
 };

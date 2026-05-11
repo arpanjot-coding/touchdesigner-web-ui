@@ -30,6 +30,9 @@ window.TDCursor = {
             // Only runs if TouchDesigner has not started sending explicit coordinates
             document.addEventListener('mousemove', (e) => {
                 if (!window.TDCursor.isControlledByTD) {
+                    if (cursor.style.opacity === '0') {
+                        cursor.style.opacity = '1';
+                    }
                     cursor.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
                 }
             });

@@ -1,0 +1,94 @@
+/**
+ * ============================================================================
+ * Component: Timeline
+ * ============================================================================
+ */
+
+.td-timeline {
+    position: relative;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 2rem 0;
+}
+
+/* The vertical line */
+.td-timeline::after {
+    content: '';
+    position: absolute;
+    width: 2px;
+    background: var(--td-accent-secondary);
+    top: 0;
+    bottom: 0;
+    left: 50%;
+    margin-left: -1px;
+}
+
+.td-timeline-item {
+    padding: 10px 40px;
+    position: relative;
+    background-color: inherit;
+    width: 50%;
+}
+
+/* Left side */
+.td-timeline-item.left {
+    left: 0;
+}
+
+/* Right side */
+.td-timeline-item.right {
+    left: 50%;
+}
+
+/* The circles on the timeline */
+.td-timeline-item::after {
+    content: '';
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    right: -10px;
+    background-color: var(--td-bg-base);
+    border: 4px solid var(--td-accent-primary);
+    top: 15px;
+    border-radius: 50%;
+    z-index: 1;
+    transition: background 0.3s ease;
+}
+
+.td-timeline-item.right::after {
+    left: -10px;
+}
+
+.td-timeline-item.active::after {
+    background-color: var(--td-accent-primary);
+    box-shadow: 0 0 15px var(--td-accent-primary);
+}
+
+.td-timeline-content {
+    padding: 20px 30px;
+    background: var(--td-bg-surface);
+    position: relative;
+    border-radius: 12px;
+    border: 1px solid var(--td-accent-secondary);
+    transition: transform 0.3s ease;
+}
+
+.td-timeline-item:hover .td-timeline-content {
+    transform: translateY(-5px);
+    border-color: var(--td-accent-primary);
+}
+
+.td-timeline-content h3 {
+    margin-bottom: 0.5rem;
+}
+
+.td-timeline-date {
+    display: inline-block;
+    padding: 4px 12px;
+    background: rgba(0, 161, 155, 0.2);
+    color: var(--td-accent-primary);
+    border-radius: 20px;
+    font-family: var(--td-font-heading);
+    font-size: 0.8rem;
+    margin-bottom: 1rem;
+}

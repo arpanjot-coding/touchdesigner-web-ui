@@ -12,33 +12,33 @@
     <link rel="stylesheet" href="../../core/css/td-core-theme.css">
     <link rel="stylesheet" href="../../core/cursor/td-cursor.css">
     
-    <!-- 
-      PAGE SPECIFIC STYLES: 
-      Put any layout overrides specific to this page here. 
-    -->
+    <!-- 3. Page Specific Layout -->
     <link rel="stylesheet" href="end-style.css">
+    
+    <!-- 4. Global Core API, Transitions, and Backgrounds -->
+    <script src="../../core/js/td-transitions.js" defer></script>
+    <script src="../../core/js/td-backgrounds.js" defer></script>
+    <script src="../../core/js/td-core-api.js" defer></script>
 </head>
 <body>
-    <!-- THE WRAPPER: Essential for responsive centering -->
+
     <div class="td-container">
         
-        <!-- THE MAIN GLASS PANEL -->
-        <div class="td-panel" data-td-group="main_panel">
+        <!-- COMPONENT: HERO -->
+        <section class="td-comp td-hero" data-td-component="hero" data-td-id="end_hero">
+            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">FALLBACK TITLE</h1>
+            <h2 data-td-id="sub_title" data-td-type="headers">FALLBACK SUBTITLE</h2>
             
-            <!-- HEADERS -->
-            <h1 data-td-id="main_title" data-td-type="headers" class="glow-text">Fallback Thank You</h1>
-            
-            <!-- BODY CONTENT -->
-            <div class="content-box">
-                <p data-td-id="body_1" data-td-type="bodies">Fallback text 1.</p>
-                <p data-td-id="body_2" data-td-type="bodies">Fallback text 2.</p>
-            </div>
-            
-            <!-- NAVIGATION CONTROLS -->
-            <div class="nav-controls" data-td-group="navigation">
-                <button data-td-id="restart_btn" data-td-type="buttons" class="td-btn" onclick="window.TDUI.navigateToPage('../start_page/index.html')">RESTART</button>
-            </div>
-        </div>
+            <p data-td-id="thank_you_text" data-td-type="bodies">
+                Fallback Thank You Text.
+            </p>
+
+            <button data-td-id="restart_btn" data-td-type="buttons" class="td-btn" 
+                    onclick="window.TDUI.navigateToPage('../start_page/index.html')">
+                RESTART
+            </button>
+        </section>
+
     </div>
 
     <!-- 

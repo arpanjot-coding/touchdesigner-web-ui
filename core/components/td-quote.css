@@ -1,0 +1,42 @@
+/**
+ * ============================================================================
+ * Component: Quote Block
+ * ============================================================================
+ */
+
+.td-quote {
+    margin: 2rem 0;
+    padding: 2rem 3rem;
+    border-left: 4px solid var(--td-accent-primary);
+    background: linear-gradient(90deg, rgba(0, 161, 155, 0.1) 0%, transparent 100%);
+    border-radius: 0 12px 12px 0;
+    position: relative;
+}
+
+.td-quote::before {
+    content: '"';
+    position: absolute;
+    top: -10px;
+    left: 10px;
+    font-family: var(--td-font-heading);
+    font-size: 6rem;
+    color: rgba(0, 161, 155, 0.2);
+    line-height: 1;
+}
+
+.td-quote-text {
+    font-size: calc(var(--td-base-font-size) * 1.2);
+    font-style: italic;
+    color: var(--td-text-primary);
+    margin-bottom: 1rem;
+    position: relative;
+    z-index: 1;
+}
+
+.td-quote-author {
+    font-family: var(--td-font-heading);
+    font-size: 1rem;
+    color: var(--td-accent-secondary);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}

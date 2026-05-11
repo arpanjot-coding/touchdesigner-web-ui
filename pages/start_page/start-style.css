@@ -6,21 +6,9 @@
  * We rely heavily on the --td-global-scale and core design tokens.
  */
 
-/* Override the container to perfectly center the panel both vertically and horizontally */
-.td-container {
-    justify-content: center;
-    align-items: center;
-}
-
-/* Force the panel to act as a vertical flex column */
-.td-panel {
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 2rem;
-    min-width: 60%;
-}
+/* 
+ * The start page doesn't need many overrides because it uses the standard td-hero component.
+ */
 
 /* 
  * GLOW TEXT: 

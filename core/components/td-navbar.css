@@ -1,0 +1,58 @@
+/**
+ * ============================================================================
+ * Component: Nav Bar
+ * ============================================================================
+ */
+
+.td-navbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 1rem 2rem;
+    background: var(--td-bg-surface);
+    backdrop-filter: blur(10px);
+    border-bottom: 1px solid var(--td-accent-secondary);
+    width: 100%;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+}
+
+.td-nav-logo {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+}
+
+.td-nav-logo img {
+    height: 40px;
+}
+
+.td-nav-logo span {
+    font-family: var(--td-font-heading);
+    font-size: 1.2rem;
+    color: var(--td-text-primary);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.td-nav-links {
+    display: flex;
+    gap: 2rem;
+}
+
+.td-nav-link {
+    color: var(--td-text-secondary);
+    text-transform: uppercase;
+    font-family: var(--td-font-heading);
+    font-size: 0.9rem;
+    letter-spacing: 1px;
+    cursor: pointer;
+    transition: color 0.3s ease;
+}
+
+.td-nav-link:hover,
+.td-nav-link.active {
+    color: var(--td-accent-primary);
+    text-shadow: 0 0 10px rgba(0, 161, 155, 0.5);
+}

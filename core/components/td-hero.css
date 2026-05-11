@@ -1,0 +1,47 @@
+/**
+ * ============================================================================
+ * Component: Hero Section
+ * ============================================================================
+ */
+
+.td-hero {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    text-align: center;
+    min-height: 60vh;
+    padding: 2rem;
+    position: relative;
+    z-index: 2;
+}
+
+.td-hero[data-td-align="left"] {
+    align-items: flex-start;
+    text-align: left;
+}
+
+.td-hero[data-td-align="right"] {
+    align-items: flex-end;
+    text-align: right;
+}
+
+.td-hero h1 {
+    margin-bottom: 1rem;
+}
+
+.td-hero h2 {
+    margin-bottom: 2rem;
+    max-width: 800px;
+}
+
+.td-hero p {
+    margin-bottom: 3rem;
+    max-width: 600px;
+    font-size: calc(var(--td-base-font-size) * 1.2);
+    color: var(--td-text-secondary);
+}
+
+.td-hero .td-btn-group {
+    margin-top: 1rem;
+}

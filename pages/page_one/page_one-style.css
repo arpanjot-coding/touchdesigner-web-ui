@@ -22,13 +22,14 @@
 /* 
  * CONTENT GRID: 
  * Uses CSS Grid to automatically split the panel into two equal columns.
- * It will fluidly adjust if more content is added.
+ * It will fluidly adjust if more content is added./* 
+ * The main container for the two-column cards 
  */
 .content-grid {
     display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 3rem;
-    align-items: start;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 2rem;
+    width: 100%;
 }
 
 /* Add margin beneath text elements to separate paragraphs */

@@ -1,0 +1,30 @@
+/**
+ * ============================================================================
+ * Component: Content Card
+ * ============================================================================
+ * A glassmorphic panel meant to hold detailed information.
+ * Extends the base .td-panel class from td-core-theme.css.
+ */
+
+.td-content-card {
+    /* Inherits from .td-panel (background blur, border, padding) */
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    transition: transform 0.3s ease, box-shadow 0.3s ease;
+}
+
+.td-content-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 12px 40px rgba(0, 161, 155, 0.2);
+    border-color: var(--td-accent-primary);
+}
+
+.td-content-card h2 {
+    margin-bottom: 0.5rem;
+    color: var(--td-accent-primary);
+}
+
+.td-content-card p {
+    color: var(--td-text-primary);
+}
