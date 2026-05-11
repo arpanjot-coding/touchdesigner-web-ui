@@ -156,7 +156,7 @@ class WebUIMasterExt:
                         san_name,
                         label=self._camelToLabel(key)
                     )
-                    if par and len(par) > 0:
+                    if len(par) > 0:
                         par[0].default = str(value)
                         par[0].val = str(value)
 
@@ -172,7 +172,7 @@ class WebUIMasterExt:
                             san_name,
                             label=self._camelToLabel(key)
                         )
-                        if par and len(par) > 0:
+                        if len(par) > 0:
                             par[0].default = float(value)
                             par[0].val = float(value)
                             par[0].min = 0.1
@@ -182,7 +182,7 @@ class WebUIMasterExt:
                             san_name,
                             label=self._camelToLabel(key)
                         )
-                        if par and len(par) > 0:
+                        if len(par) > 0:
                             par[0].default = str(value)
                             par[0].val = str(value)
 
@@ -192,17 +192,17 @@ class WebUIMasterExt:
                 page = self.ownerComp.appendCustomPage('Cursor')
                 
                 par = page.appendToggle('Cursorenabled', label='Show Cursor')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = int(cursor.get('enabled', True))
                     par[0].val = int(cursor.get('enabled', True))
                 
                 par = page.appendStr('Cursorcolor', label='Cursor Color')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = cursor.get('color', '#00A19B')
                     par[0].val = cursor.get('color', '#00A19B')
                 
                 par = page.appendStr('Cursorsize', label='Cursor Size')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = cursor.get('size', '20px')
                     par[0].val = cursor.get('size', '20px')
 
@@ -212,17 +212,17 @@ class WebUIMasterExt:
                 page = self.ownerComp.appendCustomPage('Scrollbar')
                 
                 par = page.appendToggle('Scrollbarenabled', label='Show Scrollbar')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = int(scrollbar.get('enabled', False))
                     par[0].val = int(scrollbar.get('enabled', False))
                 
                 par = page.appendStr('Scrollbarcolor', label='Scrollbar Color')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = scrollbar.get('color', '#00A19B')
                     par[0].val = scrollbar.get('color', '#00A19B')
                 
                 par = page.appendStr('Scrollbarwidth', label='Scrollbar Width')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = scrollbar.get('width', '8px')
                     par[0].val = scrollbar.get('width', '8px')
 
@@ -232,7 +232,7 @@ class WebUIMasterExt:
                 page = self.ownerComp.appendCustomPage('Transition')
                 
                 par = page.appendMenu('Transitiontype', label='Transition Type')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].menuNames = self.TRANSITION_TYPES
                     par[0].menuLabels = [t.replace('-', ' ').title() for t in self.TRANSITION_TYPES]
                     current = transition.get('type', 'fade')
@@ -240,12 +240,12 @@ class WebUIMasterExt:
                     par[0].val = current
                 
                 par = page.appendStr('Transitionduration', label='Duration')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = transition.get('duration', '0.4s')
                     par[0].val = transition.get('duration', '0.4s')
                 
                 par = page.appendMenu('Transitioneasing', label='Easing')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].menuNames = self.EASING_TYPES
                     par[0].menuLabels = [e.title() if not e.startswith('cubic') else 'Custom Bezier' for e in self.EASING_TYPES]
                     current = transition.get('easing', 'ease-in-out')
@@ -258,7 +258,7 @@ class WebUIMasterExt:
                 page = self.ownerComp.appendCustomPage('Background')
                 
                 par = page.appendMenu('Bgtype', label='Background Type')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].menuNames = self.BACKGROUND_TYPES
                     par[0].menuLabels = [t.replace('-', ' ').title() for t in self.BACKGROUND_TYPES]
                     current = background.get('type', 'solid')
@@ -270,14 +270,14 @@ class WebUIMasterExt:
                 # Gradient colors (stored as semicolon-separated string for TD)
                 colors = config.get('colors', ['#050505', '#0a1628', '#050505'])
                 par = page.appendStr('Bgcolors', label='Gradient Colors (;-separated)')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     color_str = ';'.join(colors)
                     par[0].default = color_str
                     par[0].val = color_str
                 
                 # Angle
                 par = page.appendFloat('Bgangle', label='Gradient Angle')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = float(config.get('angle', 135))
                     par[0].val = float(config.get('angle', 135))
                     par[0].min = 0
@@ -285,19 +285,19 @@ class WebUIMasterExt:
                 
                 # Speed
                 par = page.appendStr('Bgspeed', label='Animation Speed')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = config.get('speed', '15s')
                     par[0].val = config.get('speed', '15s')
                 
                 # Image/Video source path
                 par = page.appendStr('Bgsrc', label='Image/Video Source')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = config.get('src', '')
                     par[0].val = config.get('src', '')
                 
                 # Opacity
                 par = page.appendFloat('Bgopacity', label='Media Opacity')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = float(config.get('opacity', 1.0))
                     par[0].val = float(config.get('opacity', 1.0))
                     par[0].min = 0.0
@@ -305,7 +305,7 @@ class WebUIMasterExt:
                 
                 # Particle count
                 par = page.appendInt('Bgparticlecount', label='Particle Count')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = int(config.get('count', 50))
                     par[0].val = int(config.get('count', 50))
                     par[0].min = 1

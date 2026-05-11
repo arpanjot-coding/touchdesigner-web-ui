@@ -146,7 +146,7 @@ class WebUIPanelExt:
                 )
                 # Pre-fill with the value from content.json if it exists
                 default_val = content_data.get(elem_id, '')
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = str(default_val)
                     par[0].val = str(default_val)
 
@@ -162,7 +162,7 @@ class WebUIPanelExt:
                     self._sanitizeParName(elem_id) + 'x',
                     label=f"{elem_id} X"
                 )
-                if par_x and len(par_x) > 0:
+                if len(par_x) > 0:
                     par_x[0].default = float(pos.get('x', 0))
                     par_x[0].val = float(pos.get('x', 0))
                     par_x[0].min = -2000
@@ -175,7 +175,7 @@ class WebUIPanelExt:
                     self._sanitizeParName(elem_id) + 'y',
                     label=f"{elem_id} Y"
                 )
-                if par_y and len(par_y) > 0:
+                if len(par_y) > 0:
                     par_y[0].default = float(pos.get('y', 0))
                     par_y[0].val = float(pos.get('y', 0))
                     par_y[0].min = -2000
@@ -192,7 +192,7 @@ class WebUIPanelExt:
                     self._sanitizeParName(anim_key),
                     label=anim_key
                 )
-                if par and len(par) > 0:
+                if len(par) > 0:
                     par[0].default = str(anim_val)
                     par[0].val = str(anim_val)
 
@@ -205,7 +205,7 @@ class WebUIPanelExt:
                 'Pagebgtype',
                 label='Background Type'
             )
-            if par_bg and len(par_bg) > 0:
+            if len(par_bg) > 0:
                 par_bg[0].menuNames = bg_types
                 par_bg[0].menuLabels = [t.title() for t in bg_types]
                 par_bg[0].default = 'inherit'
@@ -219,7 +219,7 @@ class WebUIPanelExt:
                     'Componentlist',
                     label='Components (Read-Only)'
                 )
-                if par_info and len(par_info) > 0:
+                if len(par_info) > 0:
                     par_info[0].default = comp_list
                     par_info[0].val = comp_list
                     par_info[0].readOnly = True
@@ -238,7 +238,7 @@ class WebUIPanelExt:
                 'Lastbuttonid',
                 label='Last Button ID (Read-Only)'
             )
-            if par_bid and len(par_bid) > 0:
+            if len(par_bid) > 0:
                 par_bid[0].default = ''
                 par_bid[0].val = ''
                 par_bid[0].readOnly = True
@@ -248,7 +248,7 @@ class WebUIPanelExt:
                 'Targetpage',
                 label='Target Page (Read-Only)'
             )
-            if par_tp and len(par_tp) > 0:
+            if len(par_tp) > 0:
                 par_tp[0].default = ''
                 par_tp[0].val = ''
                 par_tp[0].readOnly = True
