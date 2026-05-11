@@ -251,24 +251,39 @@ window.TDUI = {
     
     /**
      * 8. NAVIGATION HELPER
-     * Sends a message to TouchDesigner letting it know the page is changing,
-     * then executes standard browser navigation.
+     * When running inside TouchDesigner (cefQuery available):
+     *   - Sends a "navigating:" signal to TD and STOPS. 
+     *   - TD receives the pulse and decides when to navigate.
+     * When running in a normal browser (local testing):
+     *   - Falls back to standard browser navigation.
      * @param {string} targetPage - URL to navigate to
      */
     navigateToPage: function(targetPage) {
-        const navFunc = () => {
-            if (window.cefQuery) {
+        if (window.cefQuery) {
+            // Inside TouchDesigner — just signal, don't navigate
+            // TD's panel_ext.py will pulse Navnext/Navprev and 
+            // call GoToTarget() when ready
+            const sendSignal = () => {
                 window.cefQuery({ request: "navigating:" + targetPage });
-                setTimeout(() => { window.location.href = targetPage; }, 50);
-            } else {
-                window.location.href = targetPage;
-            }
-        };
+                console.log("TDUI: Navigation signal sent to TD → " + targetPage);
+                // Do NOT navigate — TD is in control
+            };
 
-        if (window.TDTransitions) {
-            window.TDTransitions.exit(navFunc);
+            // Play exit transition before sending signal
+            if (window.TDTransitions) {
+                window.TDTransitions.exit(sendSignal);
+            } else {
+                sendSignal();
+            }
         } else {
-            navFunc();
+            // Normal browser (local dev/testing) — navigate directly
+            const navFunc = () => { window.location.href = targetPage; };
+
+            if (window.TDTransitions) {
+                window.TDTransitions.exit(navFunc);
+            } else {
+                navFunc();
+            }
         }
     }
 };
