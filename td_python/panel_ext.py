@@ -57,10 +57,12 @@ class WebUIPanelExt:
           1. Web Render TOP       — detected automatically from children
           2. (Removed) ws_bridge DAT is now hosted centrally on the Master COMP
           3. parexec1 DAT         — routes parameter changes to onParValueChange()
-          4. panel_interactions   — Panel CHOP: captures mouse UV from this COMP
-          5. filter               — Select CHOP: isolates select, insideu, insidev
-          6. out_web              — Null CHOP: exposes channels to chopexec1
-          7. chopexec1 DAT        — calls interactMouse() on the Web Render TOP
+          4. button_event_data    — Table DAT for debug readout of button events
+          5. out_buttons          — Out DAT exposing button data
+
+        NOTE: Touch/mouse interaction is handled centrally at the project1
+        level (panel_touch + touch_exec). This COMP no longer creates any
+        Panel CHOP, Select CHOP, Null CHOP, or CHOP Execute DAT.
         """
         # ================================================================= #
         # STEP 1 — Locate (or auto-detect) the Web Render TOP
@@ -153,123 +155,7 @@ class WebUIPanelExt:
                     pass
 
         # ================================================================= #
-        # STEP 4 — panel_interactions (Panel CHOP): capture mouse UV
-        # ================================================================= #
-        found_panel = self.ownerComp.findChildren(type=td.panelCHOP, depth=1)
-        panel_chop = found_panel[0] if found_panel else None
-
-        if not panel_chop:
-            try:
-                panel_chop = self.ownerComp.create(td.panelCHOP, 'panel_interactions')
-                panel_chop.nodeX = 0
-                panel_chop.nodeY = -300
-                # TD API: par.component = which panel COMP to monitor
-                #         par.select = which panel values to output as channels
-                try:
-                    panel_chop.par.component = self.ownerComp.path
-                except Exception:
-                    pass
-                try:
-                    panel_chop.par.select = 'insideu insidev lselect'
-                except Exception:
-                    pass
-                print("[WebUI Panel] Setup: panel_interactions (Panel CHOP) created.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Panel CHOP: {e}")
-
-        # ================================================================= #
-        # STEP 5 — filter (Select CHOP): select insideu insidev
-        # ================================================================= #
-        found_filter = self.ownerComp.findChildren(type=td.selectCHOP, name='filter', depth=1)
-        filter_chop = found_filter[0] if found_filter else None
-
-        if not filter_chop and panel_chop:
-            try:
-                filter_chop = self.ownerComp.create(td.selectCHOP, 'filter')
-                filter_chop.nodeX = 150
-                filter_chop.nodeY = -300
-                filter_chop.inputConnectors[0].connect(panel_chop)
-                try:
-                    filter_chop.par.channames = 'select insideu insidev'
-                except Exception:
-                    pass
-                print("[WebUI Panel] Setup: filter (Select CHOP) created and wired.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Select CHOP: {e}")
-
-        # ================================================================= #
-        # STEP 6 — out_web (Null CHOP): named output chopexec1 references
-        # ================================================================= #
-        found_out = self.ownerComp.findChildren(type=td.nullCHOP, name='out_web', depth=1)
-        out_chop = found_out[0] if found_out else None
-        _upstream = filter_chop or panel_chop
-
-        if not out_chop and _upstream:
-            try:
-                out_chop = self.ownerComp.create(td.nullCHOP, 'out_web')
-                out_chop.nodeX = 300
-                out_chop.nodeY = -300
-                out_chop.inputConnectors[0].connect(_upstream)
-                print("[WebUI Panel] Setup: out_web (Null CHOP) created and wired.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Null CHOP: {e}")
-
-        # ================================================================= #
-        # STEP 7 — chopexec1 DAT: calls interactMouse() on the Web Render TOP
-        # ================================================================= #
-        found_ce = self.ownerComp.findChildren(type=td.chopexecuteDAT, depth=1)
-        chop_exec = found_ce[0] if found_ce else None
-
-        if not chop_exec:
-            try:
-                chop_exec = self.ownerComp.create(td.chopexecuteDAT, 'chopexec1')
-                chop_exec.nodeX = 450
-                chop_exec.nodeY = -300
-                print("[WebUI Panel] Setup: chopexec1 (CHOP Execute DAT) created.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create chopexec1: {e}")
-
-        if chop_exec:
-            _chopexec_code = (
-                "def onValueChange(channel, sampleIndex, val, prev):\n"
-                "    # Sends hover updates\n"
-                "    u = op('out_web')['insideu'][0]\n"
-                "    v = op('out_web')['insidev'][0]\n"
-                f"    op('{web_top_name}').interactMouse(u, v)\n"
-                "    return\n"
-                "\n"
-                "def onOffToOn(channel, sampleIndex, val, prev):\n"
-                "    # Mouse DOWN (Button Pressed)\n"
-                "    u = op('out_web')['insideu'][0]\n"
-                "    v = op('out_web')['insidev'][0]\n"
-                f"    op('{web_top_name}').interactMouse(u, v, left=1)\n"
-                "    return\n"
-                "\n"
-                "def onOnToOff(channel, sampleIndex, val, prev):\n"
-                "    # Mouse UP (Button Released - This is what actually triggers HTML buttons!)\n"
-                "    u = op('out_web')['insideu'][0]\n"
-                "    v = op('out_web')['insidev'][0]\n"
-                f"    op('{web_top_name}').interactMouse(u, v, left=0)\n"
-                "    return\n"
-            )
-            try:
-                if 'interactMouse' not in (chop_exec.text or ''):
-                    chop_exec.text = _chopexec_code
-                    print("[WebUI Panel] Setup: chopexec1 mouse callbacks written.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not write chopexec1: {e}")
-            try:
-                chop_exec.par.chop = 'out_web'
-            except Exception:
-                pass
-            for _flag in ('valuechange', 'offtoon', 'ontooff'):
-                try:
-                    setattr(chop_exec.par, _flag, True)
-                except Exception:
-                    pass
-
-        # ================================================================= #
-        # STEP 8 — button_event_data (Table DAT) & out_buttons (Out DAT)
+        # STEP 4 — button_event_data (Table DAT) & out_buttons (Out DAT)
         # ================================================================= #
         found_bdat = self.ownerComp.findChildren(type=td.tableDAT, name='button_event_data', depth=1)
         b_dat = found_bdat[0] if found_bdat else None
@@ -278,8 +164,8 @@ class WebUIPanelExt:
             try:
                 b_dat = self.ownerComp.create(td.tableDAT, 'button_event_data')
                 b_dat.nodeX = 0
-                b_dat.nodeY = -650
-                b_dat.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
+                b_dat.nodeY = -300
+                b_dat.text = "field_id\taction\tvalue\ttimestamp\nnone\tnone\tnone\t"
                 print("[WebUI Panel] Setup: button_event_data (Table DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create Table DAT: {e}")
@@ -291,7 +177,7 @@ class WebUIPanelExt:
             try:
                 bout_dat = self.ownerComp.create(td.outDAT, 'out_buttons')
                 bout_dat.nodeX = 150
-                bout_dat.nodeY = -650
+                bout_dat.nodeY = -300
                 bout_dat.inputConnectors[0].connect(b_dat)
                 print("[WebUI Panel] Setup: out_buttons (Out DAT) created.")
             except Exception as e:
@@ -304,11 +190,9 @@ class WebUIPanelExt:
             "[WebUI Panel] Setup complete:\n"
             f"  1. Web Render TOP : {web_top_name}\n"
             f"  2. parexec1       : {par_exec.name if par_exec else 'FAILED'}\n"
-            f"  3. Panel CHOP     : {panel_chop.name if panel_chop else 'FAILED'}\n"
-            f"  4. Filter CHOP    : {filter_chop.name if filter_chop else 'FAILED'}\n"
-            f"  5. Out CHOP       : {out_chop.name if out_chop else 'FAILED'}\n"
-            f"  6. chopexec1      : {chop_exec.name if chop_exec else 'FAILED'}\n"
-            f"  7. Out DAT        : {bout_dat.name if bout_dat else 'FAILED'}"
+            f"  3. Event Table    : {b_dat.name if b_dat else 'FAILED'}\n"
+            f"  4. Out DAT        : {bout_dat.name if bout_dat else 'FAILED'}\n"
+            f"  (Touch is handled centrally at project1 level)"
         )
         return True
 
@@ -724,32 +608,25 @@ class WebUIPanelExt:
             except json.JSONDecodeError as e:
                 print(f"[WebUI Panel] Schema parse error: {e}")
             
-        elif request.startswith("button:"):
-            # Format: "button:<button_id>:pulse" or "button:<button_id>:page:<page_name>"
-            parts = request.split(":")
-            button_id = parts[1] if len(parts) >= 2 else 'unknown'
-            action = parts[2] if len(parts) >= 3 else 'pulse'
-            target_page = parts[3] if len(parts) >= 4 and action == 'page' else ''
-            
-            # calculate page index
-            page_index = -1
-            if target_page:
-                project = self._getProjectPath()
-                if project:
-                    pages_dir = os.path.join(project, 'pages')
-                    if os.path.exists(pages_dir):
-                        pages = sorted([d for d in os.listdir(pages_dir) if os.path.isdir(os.path.join(pages_dir, d))])
-                        if target_page in pages:
-                            page_index = pages.index(target_page)
-            
-            print(f"[WebUI Panel] Button pressed: id={button_id}, action={action}, target={target_page}, index={page_index}")
-            
-            # Update the Table DAT for easy Dat Execute usage
+        elif request.startswith("input:"):
+            # Format: "input:<field_id>:<value>"
+            parts = request.split(":", 2)
+            field_id = parts[1] if len(parts) > 1 else 'unknown'
+            field_value = parts[2] if len(parts) > 2 else ''
+
+            print(f"[WebUI Panel] Input changed: {field_id} = {field_value}")
+
+            # Persist to content.json
+            data = self._readPageJson()
+            data.setdefault('content', {})[field_id] = field_value
+            self._writePageJson(data)
+
+            # Update the debug table
             b_dat = self.ownerComp.op('button_event_data')
             if b_dat:
                 b_dat.clear()
-                b_dat.appendRow(['button_id', 'action', 'target_page', 'page_index'])
-                b_dat.appendRow([button_id, action, target_page, page_index])
+                b_dat.appendRow(['field_id', 'action', 'value', 'timestamp'])
+                b_dat.appendRow([field_id, 'input', field_value, ''])
 
         elif request.startswith("tab_changed:"):
             parts = request.split(":")

@@ -374,6 +374,41 @@ window.TDUI = {
                 console.log("TDUI: Button pulse (local dev) → " + buttonId);
             }
         }
+    },
+
+    /**
+     * 9. INPUT FIELD EVENT BRIDGE
+     * Automatically wires change events on all form elements (input, textarea, select)
+     * that have a data-td-id attribute. Sends the value back to TD via WebSocket
+     * whenever the user modifies a field.
+     *
+     * WebSocket messages sent:
+     *   "input:<field_id>:<value>"
+     *
+     * Called during boot after getSchema().
+     */
+    _wireInputListeners: function() {
+        const self = this;
+        document.querySelectorAll('[data-td-id]').forEach(function(el) {
+            const tag = el.tagName;
+            if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+                el.addEventListener('change', function() {
+                    const id = el.getAttribute('data-td-id');
+                    const value = el.value;
+                    self.sendToTD('input:' + id + ':' + value);
+                    console.log('TDUI: Input changed → ' + id + ' = ' + value);
+                });
+                // Also listen for 'input' events for real-time updates on text fields
+                if (tag === 'INPUT' || tag === 'TEXTAREA') {
+                    el.addEventListener('input', function() {
+                        const id = el.getAttribute('data-td-id');
+                        const value = el.value;
+                        self.sendToTD('input:' + id + ':' + value);
+                    });
+                }
+            }
+        });
+        console.log('TDUI: Input listeners wired.');
     }
 };
 
@@ -409,6 +444,7 @@ window.TDUI = {
         setTimeout(function() {
             window.TDUI.loadContentFromJson().then(function() {
                 window.TDUI.getSchema();
+                window.TDUI._wireInputListeners();
             });
         }, 0);
     }

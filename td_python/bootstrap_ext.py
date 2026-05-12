@@ -300,13 +300,16 @@ class WebUIBootstrapExt:
             # 3. Create Startup DAT
             self._createStartupDAT()
             
-            # 4. Create Transition COMP
+            # 4. Create Transition COMP (wires TOPs + DATs, owns button logic internally)
             self._createTransitionComp(pages)
 
-            # 5. Create Button Merge DAT and Execute
-            self._createButtonMerge(pages)
+            # 5. Create Touch Chain at project1 level (mouse + keyboard)
+            self._createTouchChain()
 
-            self._updateStatus(f"Success! Built master + {len(pages)} panels + Transition COMP + Button Merge.")
+            # 6. Enable viewers on all nodes so contents are visible
+            self._enableViewers()
+
+            self._updateStatus(f"Success! Built master + {len(pages)} panels + Transition + Touch.")
             self._set_chop_status(2)  # 2 = Success
             
         except Exception as e:
@@ -354,24 +357,243 @@ class WebUIBootstrapExt:
             trans.destroy()
             print("[WebUI Bootstrap] Destroyed transition")
 
-        # Destroy button tracking nodes
-        btn_table = parent_comp.op('Last_Button_Press')
-        if btn_table:
-            btn_table.destroy()
-            print("[WebUI Bootstrap] Destroyed Last_Button_Press")
-            
-        btn_merge = parent_comp.op('Web_Button_Merge')
-        if btn_merge:
-            btn_merge.destroy()
-            print("[WebUI Bootstrap] Destroyed Web_Button_Merge")
-            
-        btn_exec = parent_comp.op('button_execute')
-        if btn_exec:
-            btn_exec.destroy()
-            print("[WebUI Bootstrap] Destroyed button_execute")
+        # Destroy legacy external button nodes if present from old builds
+        for name in ('Last_Button_Press', 'Web_Button_Merge', 'button_execute', 'Web_Output'):
+            old = parent_comp.op(name)
+            if old:
+                old.destroy()
+                print(f"[WebUI Bootstrap] Destroyed legacy node: {name}")
+
+        # Destroy touch chain nodes (centralised at project1 level)
+        for name in ('panel_touch', 'touch_filter', 'out_touch', 'touch_exec',
+                      'key_in', 'key_exec'):
+            node = parent_comp.op(name)
+            if node:
+                node.destroy()
+                print(f"[WebUI Bootstrap] Destroyed touch node: {name}")
 
         # Re-run build
         self.Build()
+
+    # ------------------------------------------------------------------ #
+    #   TOUCH CHAIN: Mouse + Keyboard at project1 level
+    # ------------------------------------------------------------------ #
+
+    def _createTouchChain(self):
+        """
+        Creates the centralised touch/keyboard chain at the project1 level.
+        These nodes capture mouse and keyboard from the outermost container
+        and route them to whichever Web Render TOP is currently active.
+
+        Nodes created:
+          panel_touch   — Panel CHOP (captures insideu, insidev, lselect)
+          touch_filter  — Select CHOP (renames lselect → select)
+          out_touch     — Null CHOP (clean named output)
+          touch_exec    — CHOP Execute DAT (routes mouse to active Web Render TOP)
+          key_in        — Keyboard In DAT (captures keyboard events)
+          key_exec      — DAT Execute (routes keyboard to active Web Render TOP)
+        """
+        parent_comp = self.ownerComp.parent()
+        base_x = self.ownerComp.nodeX + 1100
+        base_y = self.ownerComp.nodeY
+
+        # ── Panel CHOP: captures mouse UV + click from project1 ──
+        panel_touch = parent_comp.op('panel_touch')
+        if not panel_touch:
+            try:
+                panel_touch = parent_comp.create(panelCHOP, 'panel_touch')
+                panel_touch.nodeX = base_x
+                panel_touch.nodeY = base_y
+                # Blank component = monitor the COMP this node lives inside (project1)
+                try:
+                    panel_touch.par.select = 'insideu insidev lselect'
+                except Exception:
+                    pass
+                print("[WebUI Bootstrap] Created panel_touch (Panel CHOP)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create panel_touch: {e}")
+
+        # ── Select CHOP: rename lselect → select for clean Off-to-On/On-to-Off ──
+        touch_filter = parent_comp.op('touch_filter')
+        if not touch_filter and panel_touch:
+            try:
+                touch_filter = parent_comp.create(selectCHOP, 'touch_filter')
+                touch_filter.nodeX = base_x + 200
+                touch_filter.nodeY = base_y
+                touch_filter.inputConnectors[0].connect(panel_touch)
+                try:
+                    touch_filter.par.channames = 'lselect insideu insidev'
+                    touch_filter.par.renameto  = 'select insideu insidev'
+                except Exception:
+                    pass
+                print("[WebUI Bootstrap] Created touch_filter (Select CHOP)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create touch_filter: {e}")
+
+        # ── Null CHOP: clean named output ──
+        out_touch = parent_comp.op('out_touch')
+        _upstream = touch_filter or panel_touch
+        if not out_touch and _upstream:
+            try:
+                out_touch = parent_comp.create(nullCHOP, 'out_touch')
+                out_touch.nodeX = base_x + 400
+                out_touch.nodeY = base_y
+                out_touch.inputConnectors[0].connect(_upstream)
+                print("[WebUI Bootstrap] Created out_touch (Null CHOP)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create out_touch: {e}")
+
+        # ── CHOP Execute DAT: routes mouse to active Web Render TOP ──
+        touch_exec = parent_comp.op('touch_exec')
+        if not touch_exec:
+            try:
+                touch_exec = parent_comp.create(chopexecuteDAT, 'touch_exec')
+                touch_exec.nodeX = base_x + 600
+                touch_exec.nodeY = base_y
+                _touch_code = (
+                    "# ── Centralised mouse router ──\n"
+                    "# Reads transition.par.Currentpage to find the active Web Render TOP\n"
+                    "# and forwards mouse events from the project1 Panel CHOP.\n"
+                    "\n"
+                    "def _get_web_top():\n"
+                    "    trans = parent().op('transition')\n"
+                    "    if not trans or not hasattr(trans.par, 'Currentpage'):\n"
+                    "        return None\n"
+                    "    idx = int(trans.par.Currentpage.eval())\n"
+                    "    panels = sorted([\n"
+                    "        c for c in parent().findChildren(type=containerCOMP, depth=1)\n"
+                    "        if c.name.startswith('web_') and c.name != 'web_UI'\n"
+                    "    ], key=lambda c: c.name)\n"
+                    "    if 0 <= idx < len(panels):\n"
+                    "        return panels[idx].op('web_page_path')\n"
+                    "    return None\n"
+                    "\n"
+                    "def onValueChange(channel, sampleIndex, val, prev):\n"
+                    "    if channel.name in ('insideu', 'insidev'):\n"
+                    "        wt = _get_web_top()\n"
+                    "        if wt:\n"
+                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                    "                             op('out_touch')['insidev'][0], left=0)\n"
+                    "    return\n"
+                    "\n"
+                    "def onOffToOn(channel, sampleIndex, val, prev):\n"
+                    "    if channel.name == 'select':\n"
+                    "        wt = _get_web_top()\n"
+                    "        if wt:\n"
+                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                    "                             op('out_touch')['insidev'][0], left=1)\n"
+                    "    return\n"
+                    "\n"
+                    "def onOnToOff(channel, sampleIndex, val, prev):\n"
+                    "    if channel.name == 'select':\n"
+                    "        wt = _get_web_top()\n"
+                    "        if wt:\n"
+                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                    "                             op('out_touch')['insidev'][0], left=0)\n"
+                    "    return\n"
+                )
+                touch_exec.text = _touch_code
+                touch_exec.par.chop = 'out_touch'
+                for _flag in ('valuechange', 'offtoon', 'ontooff'):
+                    try:
+                        setattr(touch_exec.par, _flag, True)
+                    except Exception:
+                        pass
+                for _flag in ('whileon', 'whileoff'):
+                    try:
+                        setattr(touch_exec.par, _flag, False)
+                    except Exception:
+                        pass
+                print("[WebUI Bootstrap] Created touch_exec (CHOP Execute DAT)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create touch_exec: {e}")
+
+        # ── Keyboard In DAT: captures keyboard events ──
+        key_in = parent_comp.op('key_in')
+        if not key_in:
+            try:
+                key_in = parent_comp.create(keyboardinDAT, 'key_in')
+                key_in.nodeX = base_x
+                key_in.nodeY = base_y - 200
+                print("[WebUI Bootstrap] Created key_in (Keyboard In DAT)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create key_in: {e}")
+
+        # ── DAT Execute: routes keyboard to active Web Render TOP ──
+        key_exec = parent_comp.op('key_exec')
+        if not key_exec and key_in:
+            try:
+                key_exec = parent_comp.create(datexecuteDAT, 'key_exec')
+                key_exec.nodeX = base_x + 200
+                key_exec.nodeY = base_y - 200
+                key_exec.par.dats = key_in.path
+                try:
+                    key_exec.par.tablechange = True
+                except Exception:
+                    pass
+                _key_code = (
+                    "# ── Centralised keyboard router ──\n"
+                    "# Reads transition.par.Currentpage to find the active Web Render TOP\n"
+                    "# and forwards keyboard events via sendKey().\n"
+                    "\n"
+                    "def _get_web_top():\n"
+                    "    trans = parent().op('transition')\n"
+                    "    if not trans or not hasattr(trans.par, 'Currentpage'):\n"
+                    "        return None\n"
+                    "    idx = int(trans.par.Currentpage.eval())\n"
+                    "    panels = sorted([\n"
+                    "        c for c in parent().findChildren(type=containerCOMP, depth=1)\n"
+                    "        if c.name.startswith('web_') and c.name != 'web_UI'\n"
+                    "    ], key=lambda c: c.name)\n"
+                    "    if 0 <= idx < len(panels):\n"
+                    "        return panels[idx].op('web_page_path')\n"
+                    "    return None\n"
+                    "\n"
+                    "def onTableChange(dat):\n"
+                    "    # Forward the most recent key event to the active Web Render TOP\n"
+                    "    wt = _get_web_top()\n"
+                    "    if not wt or dat.numRows < 2:\n"
+                    "        return\n"
+                    "    try:\n"
+                    "        row = dat.numRows - 1\n"
+                    "        key     = dat[row, 'key'].val if dat.cell(row, 'key') else ''\n"
+                    "        char    = dat[row, 'character'].val if dat.cell(row, 'character') else ''\n"
+                    "        state   = int(dat[row, 'state'].val) if dat.cell(row, 'state') else 0\n"
+                    "        shift   = int(dat[row, 'shift'].val) if dat.cell(row, 'shift') else 0\n"
+                    "        alt     = int(dat[row, 'alt'].val) if dat.cell(row, 'alt') else 0\n"
+                    "        ctrl    = int(dat[row, 'ctrl'].val) if dat.cell(row, 'ctrl') else 0\n"
+                    "        if key:\n"
+                    "            wt.sendKey(key, char=char, shift=bool(shift),\n"
+                    "                       alt=bool(alt), ctrl=bool(ctrl))\n"
+                    "    except Exception as e:\n"
+                    "        print(f'[Touch] Key forward error: {e}')\n"
+                    "    return\n"
+                )
+                key_exec.text = _key_code
+                print("[WebUI Bootstrap] Created key_exec (DAT Execute)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create key_exec: {e}")
+
+        print("[WebUI Bootstrap] Touch chain created (mouse + keyboard).")
+
+    # ------------------------------------------------------------------ #
+    #   ENABLE VIEWERS: Make all nodes visible
+    # ------------------------------------------------------------------ #
+
+    def _enableViewers(self):
+        """
+        Enables the viewer flag on all COMPs in the parent network
+        so their contents/backgrounds are visible in the network editor.
+        """
+        parent_comp = self.ownerComp.parent()
+        count = 0
+        for child in parent_comp.findChildren(depth=2):
+            try:
+                child.viewer = True
+                count += 1
+            except Exception:
+                pass
+        print(f"[WebUI Bootstrap] Enabled viewers on {count} nodes.")
 
     # ------------------------------------------------------------------ #
     #   INTERNAL: CREATE OPERATORS
@@ -543,23 +765,31 @@ class WebUIBootstrapExt:
 
     def _createTransitionComp(self, pages):
         """
-        Creates a 'transition' Container COMP that manages all page TOPs
-        with animated transitions. Replaces the legacy Web_Output Switch TOP.
+        Creates the 'transition' Container COMP.
+        Wires ALL page TOP outputs as TOP inputs.
+        Wires ALL page out_buttons DATs as DAT inputs.
+        The transition COMP owns all button logic internally.
         """
         parent_comp = self.ownerComp.parent()
-        trans_name  = 'transition'
-        trans       = parent_comp.op(trans_name)
+        trans       = parent_comp.op('transition')
 
         if trans:
-            print(f"[WebUI Bootstrap] Transition COMP '{trans_name}' already exists. Skipping.")
+            print("[WebUI Bootstrap] Transition COMP already exists. Skipping.")
             return
 
-        # Create the Container COMP
-        trans = parent_comp.create(containerCOMP, trans_name)
+        trans = parent_comp.create(containerCOMP, 'transition')
         trans.nodeX = self.ownerComp.nodeX + 700
         trans.nodeY = self.ownerComp.nodeY - 300
 
-        # Inject transition_ext.py as a Text DAT synced to disk
+        # Set Layout defaults for the COMP
+        try:
+            trans.par.hmode = 1  # Fill
+            trans.par.vmode = 1  # Fill
+            trans.par.sizefromwindow = True
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not set layout parameters on transition COMP: {e}")
+
+        # Inject transition_ext.py
         project_path = self.ownerComp.par.Projectpath.eval()
         ext_dat = trans.create(textDAT, 'transition_ext')
         script_path = os.path.join(project_path, 'td_python', 'transition_ext.py')
@@ -569,53 +799,54 @@ class WebUIBootstrapExt:
             ext_dat.par.loadonstart = True
         else:
             code = self._readScript(project_path, 'transition_ext.py')
-            if code:
-                ext_dat.text = code
+            if code: ext_dat.text = code
 
-        # Wire extension
         trans.par.extension1 = "me.op('transition_ext').module.WebUITransitionExt(me)"
         trans.par.promoteextension1 = True
 
-        # Wire all page panel TOP outputs into the transition COMP.
-        # FIX: Use panel.outputConnectors[0].connect(trans) — the transition COMP
-        # has no In TOPs yet (they're built later by the extension's Build() method),
-        # so trans.inputConnectors[i] raises IndexError.
-        # Connecting FROM the panel output auto-assigns to the next available input.
-        for i, page in enumerate(pages):
-            panel = parent_comp.op(f'web_{page}')
-            if panel and len(panel.outputConnectors) > 0:
-                try:
-                    panel.outputConnectors[0].connect(trans)
-                    print(f"[WebUI Bootstrap] Wired {panel.name} → transition input {i}")
-                except Exception as e:
-                    print(f"[WebUI Bootstrap] Could not wire {page} to transition: {e}")
-
-        # Wire Last_Button_Press DAT into transition COMP DAT input 0
-        # BUG FIX: use full op paths — parent() inside run() resolves to wrong context
-        trans_path  = trans.path
-        parent_path = parent_comp.path
-        run(
-            f"_t = op('{trans_path}'); _d = op('{parent_path}').op('Last_Button_Press');\n"
-            f"_d.outputConnectors[0].connect(_t) if _t and _d else None",
-            delayFrames=45, delayRef=trans
-        )
-
-        # Re-init so the extension loads and creates custom pars
         self._reinitExtensions(trans)
 
-        # Pulse Build after extensions are ready
-        run(
-            "if hasattr(args[0].ext, 'WebUITransitionExt'): args[0].ext.WebUITransitionExt.Build()",
-            trans, delayFrames=60, delayRef=trans
+        # Wiring is DEFERRED: the extension's _createInputSlots() must run first
+        # to create In TOPs, which creates the input connectors on the COMP.
+        # Delay 30 frames, then wire using trans.inputConnectors[i].connect(panel).
+        trans_path  = trans.path
+        parent_path = parent_comp.path
+        pages_repr  = repr(pages)
+
+        wire_code = (
+            f"_trans = op('{trans_path}')\n"
+            f"_par   = op('{parent_path}')\n"
+            f"_pages = {pages_repr}\n"
+            f"for i, page in enumerate(_pages):\n"
+            f"    panel = _par.op('web_' + page)\n"
+            f"    if not panel: continue\n"
+            f"    try:\n"
+            f"        _trans.inputConnectors[i].connect(panel)\n"
+            f"        print('[Bootstrap] TOP wired: ' + panel.name + ' -> slot ' + str(i))\n"
+            f"    except Exception as e:\n"
+            f"        print('[Bootstrap] TOP wire error (' + page + '): ' + str(e))\n"
+            f"    ob = panel.op('out_buttons')\n"
+            f"    if ob:\n"
+            f"        try:\n"
+            f"            _trans.inputConnectors[i].connect(ob)\n"
+            f"            print('[Bootstrap] DAT wired: ' + panel.name + '/out_buttons -> slot ' + str(i))\n"
+            f"        except Exception as e:\n"
+            f"            print('[Bootstrap] DAT wire error (' + page + '): ' + str(e))\n"
         )
+        run(wire_code, delayFrames=30, delayRef=trans)
+
+        # Build after wiring is complete
+        build_code = (
+            f"_t = op('{trans_path}')\n"
+            f"if _t and hasattr(_t.ext, 'WebUITransitionExt'): _t.ext.WebUITransitionExt.Build()\n"
+        )
+        run(build_code, delayFrames=90, delayRef=trans)
 
         trans.viewer = True
-        try:
-            trans.display = True
-        except Exception:
-            pass
+        try: trans.display = True
+        except: pass
 
-        print(f"[WebUI Bootstrap] Created transition COMP: {trans_name}")
+        print(f"[WebUI Bootstrap] Transition COMP created ({len(pages)} pages). Wiring deferred 30 frames.")
 
     def _createButtonMerge(self, pages):
         """Creates a central DAT Execute script for handling global button presses."""
