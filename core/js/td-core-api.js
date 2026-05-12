@@ -16,6 +16,13 @@ window.TDUI = {
     _wsConnected: false,
     _wsQueue: [],
     
+    // Auto-detect page ID from URL (e.g. "start_page")
+    _pageId: (function() {
+        const parts = window.location.pathname.split('/');
+        const pagesIdx = parts.indexOf('pages');
+        return pagesIdx >= 0 && parts.length > pagesIdx + 1 ? parts[pagesIdx + 1] : 'unknown';
+    })(),
+    
     /**
      * Initialize WebSocket connection to TouchDesigner
      */
@@ -54,12 +61,13 @@ window.TDUI = {
      * @param {string} message 
      */
     sendToTD: function(message) {
+        const prefixed = this._pageId + '|' + message;
         if (this._wsConnected && this._ws) {
-            this._ws.send(message);
+            this._ws.send(prefixed);
         } else {
-            this._wsQueue.push(message);
+            this._wsQueue.push(prefixed);
             // Fallback for older projects that might somehow still have cefQuery
-            if (window.cefQuery) window.cefQuery({ request: message });
+            if (window.cefQuery) window.cefQuery({ request: prefixed });
         }
     },
     /**

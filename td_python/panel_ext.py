@@ -55,11 +55,11 @@ class WebUIPanelExt:
 
         Creates / wires (skips any that already exist):
           1. Web Render TOP       — detected automatically from children
-          2. ws_bridge DAT        — WebSocket server (JS → OnCefQuery())
+          2. (Removed) ws_bridge DAT is now hosted centrally on the Master COMP
           3. parexec1 DAT         — routes parameter changes to onParValueChange()
           4. panel_interactions   — Panel CHOP: captures mouse UV from this COMP
-          5. filter               — Filter CHOP: smooths the raw mouse data
-          6. out_web              — Out CHOP: exposes channels to chopexec1
+          5. filter               — Select CHOP: isolates select, insideu, insidev
+          6. out_web              — Null CHOP: exposes channels to chopexec1
           7. chopexec1 DAT        — calls interactMouse() on the Web Render TOP
         """
         # ================================================================= #
@@ -84,53 +84,14 @@ class WebUIPanelExt:
 
         web_top_name = web_top.name
 
-        # ================================================================= #
-        # STEP 2 — ws_bridge DAT: WebSocket server for JS → OnCefQuery()
-        # ================================================================= #
-        found_ws = self.ownerComp.findChildren(type=td.websocketDAT, depth=1)
-        ws_bridge = found_ws[0] if found_ws else None
-
-        if not ws_bridge:
-            try:
-                ws_bridge = self.ownerComp.create(td.websocketDAT, 'ws_bridge')
-                ws_bridge.par.network = 'server' # set to server mode
-                ws_bridge.par.port = 9980
-                print("[WebUI Panel] Setup: ws_bridge (WebSocket DAT) created on port 9980.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create WebSocket DAT: {e}")
-                return False
-
-        # Ensure we have the callbacks textDAT
-        found_cbs = self.ownerComp.findChildren(type=td.textDAT, name='ws_callbacks', depth=1)
-        ws_cbs = found_cbs[0] if found_cbs else None
-
-        if not ws_cbs:
-            try:
-                ws_cbs = self.ownerComp.create(td.textDAT, 'ws_callbacks')
-                print("[WebUI Panel] Setup: ws_callbacks (Text DAT) created.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create ws_callbacks DAT: {e}")
-                return False
-
-        _ws_code = (
-            "def onReceiveText(dat, rowIndex, message, bytes):\n"
-            "    panel_comp = dat.parent()\n"
-            "    if hasattr(panel_comp.ext, 'WebUIPanelExt'):\n"
-            "        panel_comp.ext.WebUIPanelExt.OnCefQuery(message)\n"
-            "    return\n"
-        )
+        # Auto-set the Web Render TOP URL to dynamic expression if parameters exist
         try:
-            if 'onReceiveText' not in (ws_cbs.text or ''):
-                ws_cbs.text = _ws_code
-                print("[WebUI Panel] Setup: onReceiveText callback written.")
+            if hasattr(self.ownerComp.par, 'Projectpath') and hasattr(self.ownerComp.par, 'Selectpage'):
+                web_top.par.file.expr = "f\"file://{parent().par.Projectpath}/pages/{parent().par.Selectpage}/index.html\""
+                print(f"[WebUI Panel] Setup: URL expression set on '{web_top_name}'.")
         except Exception as e:
-            print(f"[WebUI Panel] Setup: Could not write WebSocket callback: {e}")
+            print(f"[WebUI Panel] Setup: Could not set URL expression: {e}")
 
-        try:
-            ws_bridge.par.callbacks = ws_cbs.name
-        except Exception as e:
-            print(f"[WebUI Panel] Setup: Could not assign callbacks to ws_bridge: {e}")
-            
         try:
             for _pn in ('dat', 'Dat'):
                 if hasattr(web_top.par, _pn):
@@ -210,33 +171,37 @@ class WebUIPanelExt:
                 print(f"[WebUI Panel] Setup: Could not create Panel CHOP: {e}")
 
         # ================================================================= #
-        # STEP 5 — filter (Filter CHOP): smooth the raw mouse data
+        # STEP 5 — filter (Select CHOP): select insideu insidev
         # ================================================================= #
-        found_filter = self.ownerComp.findChildren(type=td.filterCHOP, depth=1)
+        found_filter = self.ownerComp.findChildren(type=td.selectCHOP, name='filter', depth=1)
         filter_chop = found_filter[0] if found_filter else None
 
         if not filter_chop and panel_chop:
             try:
-                filter_chop = self.ownerComp.create(td.filterCHOP, 'filter')
+                filter_chop = self.ownerComp.create(td.selectCHOP, 'filter')
                 filter_chop.inputConnectors[0].connect(panel_chop)
-                print("[WebUI Panel] Setup: filter (Filter CHOP) created and wired.")
+                try:
+                    filter_chop.par.channames = 'select insideu insidev'
+                except Exception:
+                    pass
+                print("[WebUI Panel] Setup: filter (Select CHOP) created and wired.")
             except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Filter CHOP: {e}")
+                print(f"[WebUI Panel] Setup: Could not create Select CHOP: {e}")
 
         # ================================================================= #
-        # STEP 6 — out_web (Out CHOP): named output chopexec1 references
+        # STEP 6 — out_web (Null CHOP): named output chopexec1 references
         # ================================================================= #
-        found_out = self.ownerComp.findChildren(type=outCHOP, depth=1)
+        found_out = self.ownerComp.findChildren(type=td.nullCHOP, name='out_web', depth=1)
         out_chop = found_out[0] if found_out else None
         _upstream = filter_chop or panel_chop
 
         if not out_chop and _upstream:
             try:
-                out_chop = self.ownerComp.create(outCHOP, 'out_web')
+                out_chop = self.ownerComp.create(td.nullCHOP, 'out_web')
                 out_chop.inputConnectors[0].connect(_upstream)
-                print("[WebUI Panel] Setup: out_web (Out CHOP) created and wired.")
+                print("[WebUI Panel] Setup: out_web (Null CHOP) created and wired.")
             except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Out CHOP: {e}")
+                print(f"[WebUI Panel] Setup: Could not create Null CHOP: {e}")
 
         # ================================================================= #
         # STEP 7 — chopexec1 DAT: calls interactMouse() on the Web Render TOP
@@ -253,44 +218,25 @@ class WebUIPanelExt:
 
         if chop_exec:
             _chopexec_code = (
-                "# Mouse Interaction Bridge\n"
-                "# Routes Panel CHOP mouse UV into the Web Render TOP interactMouse().\n"
-                "# insideu/insidev are normalised [0..1] screen coordinates.\n"
-                "\n"
                 "def onValueChange(channel, sampleIndex, val, prev):\n"
-                "    try:\n"
-                f"        chop = op('out_web')\n"
-                f"        web  = op('{web_top_name}')\n"
-                "        if chop and web:\n"
-                "            u = chop['insideu'][0] if chop['insideu'] else 0\n"
-                "            v = chop['insidev'][0] if chop['insidev'] else 0\n"
-                "            web.interactMouse(u, v)\n"
-                "    except Exception:\n"
-                "        pass\n"
+                "    # Sends hover updates\n"
+                "    u = op('out_web')['insideu'][0]\n"
+                "    v = op('out_web')['insidev'][0]\n"
+                f"    op('{web_top_name}').interactMouse(u, v)\n"
                 "    return\n"
                 "\n"
                 "def onOffToOn(channel, sampleIndex, val, prev):\n"
-                "    try:\n"
-                f"        chop = op('out_web')\n"
-                f"        web  = op('{web_top_name}')\n"
-                "        if chop and web:\n"
-                "            u = chop['insideu'][0] if chop['insideu'] else 0\n"
-                "            v = chop['insidev'][0] if chop['insidev'] else 0\n"
-                "            web.interactMouse(u, v, leftClick=True)\n"
-                "    except Exception:\n"
-                "        pass\n"
+                "    # Mouse DOWN (Button Pressed)\n"
+                "    u = op('out_web')['insideu'][0]\n"
+                "    v = op('out_web')['insidev'][0]\n"
+                f"    op('{web_top_name}').interactMouse(u, v, left=1)\n"
                 "    return\n"
                 "\n"
                 "def onOnToOff(channel, sampleIndex, val, prev):\n"
-                "    try:\n"
-                f"        chop = op('out_web')\n"
-                f"        web  = op('{web_top_name}')\n"
-                "        if chop and web:\n"
-                "            u = chop['insideu'][0] if chop['insideu'] else 0\n"
-                "            v = chop['insidev'][0] if chop['insidev'] else 0\n"
-                "            web.interactMouse(u, v)\n"
-                "    except Exception:\n"
-                "        pass\n"
+                "    # Mouse UP (Button Released - This is what actually triggers HTML buttons!)\n"
+                "    u = op('out_web')['insideu'][0]\n"
+                "    v = op('out_web')['insidev'][0]\n"
+                f"    op('{web_top_name}').interactMouse(u, v, left=0)\n"
                 "    return\n"
             )
             try:

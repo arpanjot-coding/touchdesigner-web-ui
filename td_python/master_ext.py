@@ -59,6 +59,7 @@ class WebUIMasterExt:
         # Auto-setup: create parexec1 inside this COMP after 5 frames,
         # then auto-build parameters from master.json after 10 frames.
         run("args[0]._SetupParExec()", self, delayFrames=5, delayRef=ownerComp)
+        run("args[0]._SetupWebSocket()", self, delayFrames=8, delayRef=ownerComp)
         run("args[0].BuildParameters()", self, delayFrames=10, delayRef=ownerComp)
 
     def _SetupParExec(self):
@@ -111,6 +112,51 @@ class WebUIMasterExt:
                     setattr(par_exec.par, _flag, True)
                 except Exception:
                     pass
+
+    def _SetupWebSocket(self):
+        """
+        Auto-creates the shared WebSocket server for all panels.
+        Listens on port 9980 and routes messages to the correct panel based on the message prefix.
+        """
+        found_ws = self.ownerComp.findChildren(type=td.websocketDAT, name='ws_bridge', depth=1)
+        ws_dat = found_ws[0] if found_ws else None
+
+        if not ws_dat:
+            try:
+                ws_dat = self.ownerComp.create(td.websocketDAT, 'ws_bridge')
+                ws_dat.par.networkprotocol = 'server'
+                ws_dat.par.port = 9980
+                ws_dat.par.active = True
+                print("[WebUI Master] Setup: ws_bridge (WebSocket Server) created on port 9980.")
+            except Exception as e:
+                print(f"[WebUI Master] Setup: Could not create ws_bridge: {e}")
+
+        found_cb = self.ownerComp.findChildren(type=td.textDAT, name='ws_callbacks', depth=1)
+        ws_cb = found_cb[0] if found_cb else None
+
+        if not ws_cb and ws_dat:
+            try:
+                ws_cb = self.ownerComp.create(td.textDAT, 'ws_callbacks')
+                _ws_cb_code = (
+                    "def onReceiveText(dat, rowIndex, message, bytes):\n"
+                    "    # Format expected from JS: 'page_id|payload'\n"
+                    "    if '|' in message:\n"
+                    "        page_id, payload = message.split('|', 1)\n"
+                    "        # Master COMP is dat.parent(), Panel COMPs are at same level as Master\n"
+                    "        panel = dat.parent().parent().op('web_' + page_id)\n"
+                    "        if panel and hasattr(panel.ext, 'WebUIPanelExt'):\n"
+                    "            panel.ext.WebUIPanelExt.OnCefQuery(payload)\n"
+                    "        else:\n"
+                    "            print(f'[WebUI Master] Warning: No panel found for page_id: {page_id}')\n"
+                    "    else:\n"
+                    "        print(f'[WebUI Master] Warning: Unprefixed WebSocket message: {message[:80]}')\n"
+                    "    return\n"
+                )
+                ws_cb.text = _ws_cb_code
+                ws_dat.par.callbacks = ws_cb.name
+                print("[WebUI Master] Setup: ws_callbacks (Text DAT) created and wired.")
+            except Exception as e:
+                print(f"[WebUI Master] Setup: Could not create ws_callbacks: {e}")
 
     # ------------------------------------------------------------------ #
     #   HELPERS

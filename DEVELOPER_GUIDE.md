@@ -180,76 +180,73 @@ Each HTML page should load scripts **once** using this exact pattern:
 
 ## 6. TouchDesigner Setup Guide
 
+### The Bootstrapper Workflow (Recommended)
+
+To completely set up the TouchDesigner project, you no longer need to wire callbacks manually.
+
+1. Create a fresh Container COMP in the root of your project and name it `WebUI_Bootstrap`.
+2. Drop `bootstrap_ext.py` onto it to set it as an extension.
+3. Set the `Projectpath` custom parameter to your WEB Template folder.
+4. Click the **Build** pulse button.
+
+**What happens next?**
+The bootstrapper automatically:
+- Scans your `/pages/` directory for folders containing an `index.html`.
+- Creates the `web_UI` Master COMP and wires `master_ext.py`.
+- Creates the shared `ws_bridge` WebSocket server inside the master.
+- Creates individual `web_{page_name}` Panel COMPs for every page it found.
+- Wires `panel_ext.py` to each panel, creates the Web Render TOP, and builds the CHOP interaction chains.
+- Creates the `execute1` startup script to register all panels.
+
 ### COMP Architecture
 ```text
 /project1/
-├── WebUI_Master (Container COMP)
-│   ├── Extension: master_ext.py → Class: WebUIMasterExt
-│   └── Custom Pars: Projectpath (Str)
+├── WebUI_Bootstrap (Container COMP)     ← The Bootstrapper Tool
+│   ├── Extension: bootstrap_ext.py
+│   └── Custom Pars: Projectpath (Str), Build (Pulse), Rebuild (Pulse)
 │
-└── WebUI_Panel (Container COMP)
-    ├── Extension: panel_ext.py → Class: WebUIPanelExt
-    ├── Custom Pars: Projectpath (Str), Selectpage (Str), Webrendertop (Str)
-    ├── webrender1 (Web Render TOP)
-    ├── ws_bridge (WebSocket DAT) — JS→TD bridge
-    ├── ws_callbacks (Text DAT) — routes WebSocket messages
-    ├── panel1 (Panel CHOP) — captures mouse input
-    ├── select1 (Select CHOP) — extracts insideu, insidev
-    └── chopexec2 (CHOP Execute DAT) — sends interactMouse()
+├── web_UI (Container COMP)              ← The Master
+│   ├── Extension: master_ext.py
+│   ├── ws_bridge (WebSocket DAT)        ← Shared JS→TD Server (port 9980)
+│   ├── ws_callbacks (Text DAT)          ← Routes messages to correct panel
+│   └── parexec1 (ParExec DAT)
+│
+├── web_start_page (Container COMP)      ← Panel for start_page
+│   ├── Extension: panel_ext.py
+│   ├── web_page_path (Web Render TOP)
+│   ├── parexec1 (ParExec DAT)
+│   ├── panel_interactions (Panel CHOP)
+│   ├── filter (Select CHOP)
+│   ├── out_web (Null CHOP)
+│   └── chopexec1 (CHOP Execute DAT)
+│
+└── web_page_one (Container COMP)        ← Panel for page_one
+    └── (same internals as above)
 ```
 
-### Required Parameters
+### Manual Setup / Internals
 
-**On WebUI_Master COMP:**
-| Parameter | Type | Example |
-|-----------|------|---------|
-| `Projectpath` | String | `C:/Users/sarpa/Desktop/WEB Template` |
+If you prefer to build the network manually or need to debug:
 
-**On WebUI_Panel COMP:**
-| Parameter | Type | Example |
-|-----------|------|---------|
-| `Projectpath` | String | `C:/Users/sarpa/Desktop/WEB Template` |
-| `Selectpage` | String | `start_page` |
-| `Webrendertop` | String | `webrender1` |
+**1. WebSocket Routing (ws_callbacks)**
+All pages connect to `ws://localhost:9980`. When a page sends a message, `td-core-api.js` automatically prefixes it with the page ID (e.g., `start_page|schema:{...}`). The master COMP receives this and calls `op('web_start_page').ext.WebUIPanelExt.OnCefQuery()`.
 
-### Callback Wiring
-
-**1. Panel COMP — Parameter Callback:**
-```python
-def onParValueChange(par, prev):
-    if hasattr(par.owner.ext, 'WebUIPanelExt'):
-        par.owner.ext.WebUIPanelExt.onParValueChange(par, prev)
-```
-
-**2. WebSocket DAT — onReceiveText Callback:**
-```python
-def onReceiveText(dat, rowIndex, message, bytes):
-    panel_comp = dat.parent()
-    if hasattr(panel_comp.ext, 'WebUIPanelExt'):
-        panel_comp.ext.WebUIPanelExt.OnCefQuery(message)
-```
-
-**3. Master COMP — Parameter Callback:**
-```python
-def onParValueChange(par, prev):
-    if hasattr(par.owner.ext, 'WebUIMasterExt'):
-        par.owner.ext.WebUIMasterExt.onParValueChange(par, prev)
-```
-
-**4. Startup Script (Execute DAT):**
+**2. Startup Script (execute1)**
+All Web Render TOPs must be registered with the master so they receive global broadcast updates (like theme changes).
 ```python
 def onStart():
-    master = op('WebUI_Master')
+    master = op('web_UI')
     if master and hasattr(master.ext, 'WebUIMasterExt'):
         master.ext.WebUIMasterExt.BuildParameters()
-    
-    panel = op('WebUI_Panel')
-    if panel and master:
-        web_top = panel.op('webrender1')
-        if web_top:
-            master.ext.WebUIMasterExt.RegisterWebRenderTop(web_top.path)
-    
-    if master and hasattr(master.ext, 'WebUIMasterExt'):
+        
+        # Register panels
+        for comp in parent().findChildren(type=containerCOMP, depth=1):
+            if comp.name.startswith('web_') and comp.name != 'web_UI':
+                webtop_name = comp.par.Webrendertop.eval()
+                webtop = comp.op(webtop_name)
+                if webtop:
+                    master.ext.WebUIMasterExt.RegisterWebRenderTop(webtop.path)
+                    
         master.ext.WebUIMasterExt.PushAllToWeb()
 ```
 
