@@ -160,7 +160,10 @@ class WebUIBootstrapExt:
         # 4. Create Output Switch TOP
         self._createOutputSwitch(pages)
 
-        self._updateStatus(f"Success! Built master + {len(pages)} panels + Switch TOP.")
+        # 5. Create Button Merge DAT and Execute
+        self._createButtonMerge(pages)
+
+        self._updateStatus(f"Success! Built master + {len(pages)} panels + Switch TOP + Button Merge.")
 
     def Rebuild(self):
         """Destroys all auto-created operators and runs Build() from scratch."""
@@ -195,6 +198,22 @@ class WebUIBootstrapExt:
         if switch:
             switch.destroy()
             print("[WebUI Bootstrap] Destroyed Web_Output")
+
+        # Destroy button tracking nodes
+        btn_table = parent_comp.op('Last_Button_Press')
+        if btn_table:
+            btn_table.destroy()
+            print("[WebUI Bootstrap] Destroyed Last_Button_Press")
+            
+        btn_merge = parent_comp.op('Web_Button_Merge')
+        if btn_merge:
+            btn_merge.destroy()
+            print("[WebUI Bootstrap] Destroyed Web_Button_Merge")
+            
+        btn_exec = parent_comp.op('button_execute')
+        if btn_exec:
+            btn_exec.destroy()
+            print("[WebUI Bootstrap] Destroyed button_execute")
 
         # Re-run build
         self.Build()
@@ -386,3 +405,62 @@ class WebUIBootstrapExt:
             print(f"[WebUI Bootstrap] Could not set display flag: {e}")
         
         print(f"[WebUI Bootstrap] Created switch TOP: {switch_name}")
+
+    def _createButtonMerge(self, pages):
+        """Creates a central DAT Execute script for handling global button presses."""
+        parent_comp = self.ownerComp.parent()
+        
+        # Create a Table DAT to visually display the last button press for the user
+        table_name = 'Last_Button_Press'
+        last_btn_table = parent_comp.op(table_name)
+        if not last_btn_table:
+            last_btn_table = parent_comp.create(tableDAT, table_name)
+            last_btn_table.nodeX = self.ownerComp.nodeX + 700
+            last_btn_table.nodeY = self.ownerComp.nodeY - 550
+            last_btn_table.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
+            # Enable viewer so they can see the data immediately
+            last_btn_table.viewer = True
+            print(f"[WebUI Bootstrap] Created Table DAT: {table_name}")
+
+        # Create a DAT Execute DAT watching all out_buttons directly
+        exec_name = 'button_execute'
+        btn_exec = parent_comp.op(exec_name)
+        if not btn_exec:
+            btn_exec = parent_comp.create(datexecuteDAT, exec_name)
+            btn_exec.nodeX = self.ownerComp.nodeX + 700
+            btn_exec.nodeY = self.ownerComp.nodeY - 450
+            
+            code = (
+                "def onTableChange(dat):\n"
+                "    # Fired when any button is pressed across all pages\n"
+                "    if dat.numRows > 1:\n"
+                "        button_id = dat[1, 'button_id'].val\n"
+                "        action = dat[1, 'action'].val\n"
+                "        target_page = dat[1, 'target_page'].val\n"
+                "        page_index = dat[1, 'page_index'].val\n"
+                "        \n"
+                "        # Visually update the global table so the user can see the data\n"
+                "        tbl = parent().op('Last_Button_Press')\n"
+                "        if tbl:\n"
+                "            tbl.clear()\n"
+                "            tbl.appendRow(['button_id', 'action', 'target_page', 'page_index'])\n"
+                "            tbl.appendRow([button_id, action, target_page, page_index])\n"
+                "        \n"
+                "        print(f'GLOBAL BUTTON PRESS -> id:{button_id} target:{target_page} index:{page_index} (from {dat.parent().name})')\n"
+                "        \n"
+                "        # page_index will be '-1' if not found. Check if it's a valid digit (0, 1, 2...)\n"
+                "        if action == 'page' and page_index.isdigit():\n"
+                "            # Automatically switch the main output if it's a page navigation button\n"
+                "            switch = parent().op('Web_Output')\n"
+                "            if switch:\n"
+                "                switch.par.index = int(page_index)\n"
+                "    return\n"
+            )
+            btn_exec.text = code
+            
+            try:
+                btn_exec.par.dats = 'web_*/out_buttons'
+                btn_exec.par.tablechange = True
+                print(f"[WebUI Bootstrap] Created DAT Execute: {exec_name}")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not configure DAT Execute: {e}")

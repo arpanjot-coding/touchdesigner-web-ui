@@ -47,8 +47,8 @@ Every piece of the UI must use the component convention. This allows TouchDesign
 ### HTML Structure
 ```html
 <section class="td-comp td-hero" data-td-component="hero" data-td-id="main_hero">
-    <h1 data-td-id="hero_title" data-td-type="headers" class="glow-text">Fallback Title</h1>
-    <p data-td-id="hero_body" data-td-type="bodies">Fallback body text</p>
+    <h1 data-td-id="title_1" data-td-type="headers" class="glow-text">Fallback Title</h1>
+    <p data-td-id="main_text_1" data-td-type="bodies">Fallback body text</p>
 </section>
 ```
 
@@ -126,8 +126,9 @@ Available types: `solid`, `gradient`, `animated-gradient`, `image`, `video`, `pa
    - Give every text element a unique `data-td-id` and `data-td-type`.
    - If using interactive components (stats, tabs, accordions), link their JS:
      `<script src="../../core/components/td-stat-counter.js" defer></script>`
-4. Edit `content.json` — ensure the keys match your `data-td-id` attributes **exactly**.
-5. In TouchDesigner, point your Web Render TOP to this folder.
+4. Edit `content.json` — ensure the keys match your `data-td-id` attributes **exactly**. 
+   - **Key Dictionary Convention:** Use standard names like `title_1`, `title_2`, `main_text_1`, `value_1`, `button_1`, etc., so TouchDesigner generates perfectly formatted UI labels.
+5. In TouchDesigner, point your Web Render TOP to this folder (or use the Bootstrapper to do it automatically).
 
 ### ⚠️ CRITICAL: content.json ↔ HTML Key Alignment
 
@@ -135,12 +136,12 @@ The `data-td-id` attribute in HTML **must exactly match** the key in `content.js
 
 ```html
 <!-- HTML -->
-<h1 data-td-id="section_1_body" data-td-type="bodies">Fallback</h1>
+<h1 data-td-id="main_text_1" data-td-type="bodies">Fallback</h1>
 ```
 ```json
-// content.json — key MUST be "section_1_body", NOT "body_1"
+// content.json — key MUST be "main_text_1", NOT "text_one"
 "content": {
-    "section_1_body": "The actual text..."
+    "main_text_1": "The actual text..."
 }
 ```
 
@@ -203,22 +204,22 @@ The bootstrapper automatically:
 /project1/
 ├── WebUI_Bootstrap (Container COMP)     ← The Bootstrapper Tool
 │   ├── Extension: bootstrap_ext.py
-│   └── Custom Pars: Projectpath (Str), Build (Pulse), Rebuild (Pulse)
+│   └── Custom Pars: Projectpath, Build, Rebuild, Status
 │
 ├── web_UI (Container COMP)              ← The Master
 │   ├── Extension: master_ext.py
-│   ├── ws_bridge (WebSocket DAT)        ← Shared JS→TD Server (port 9980)
-│   ├── ws_callbacks (Text DAT)          ← Routes messages to correct panel
-│   └── parexec1 (ParExec DAT)
+│   └── ws_callbacks (Text DAT)          ← Routes WebSocket messages
+│
+├── button_execute (DAT Execute)         ← GLOBAL Button Press Handler
+├── Web_Output (Switch TOP)              ← GLOBAL Render Output
+├── execute1 (Execute DAT)               ← Startup Initialization Script
 │
 ├── web_start_page (Container COMP)      ← Panel for start_page
 │   ├── Extension: panel_ext.py
 │   ├── web_page_path (Web Render TOP)
-│   ├── parexec1 (ParExec DAT)
-│   ├── panel_interactions (Panel CHOP)
-│   ├── filter (Select CHOP)
-│   ├── out_web (Null CHOP)
-│   └── chopexec1 (CHOP Execute DAT)
+│   ├── button_event_data (Table DAT)    ← Stores last button press info
+│   ├── out_buttons (Out DAT)            ← Pink output connector
+│   └── out1 (Out TOP)                   ← Purple output connector
 │
 └── web_page_one (Container COMP)        ← Panel for page_one
     └── (same internals as above)
@@ -252,39 +253,31 @@ def onStart():
 
 ---
 
-## 7. Navigation System
+## 7. Global Button & Navigation System
 
-Navigation uses a **pulse-based handoff** instead of direct browser navigation.
+Navigation and button clicks use a centralized, wire-free **Table DAT** architecture.
 
 ### Flow
 ```
-User clicks button → JS sends WebSocket message → TD receives pulse → TD navigates when ready
+User clicks button → JS sends WebSocket message → Panel updates Table DAT → Global DAT Execute fires → TD switches pages
 ```
 
 ### How It Works
-1. Web page button calls `window.TDUI.navigateToPage('../page_one/index.html')`
-2. Inside TD, this **does NOT navigate** — it only sends a `"button:<id>:page:<name>"` WebSocket message
-3. `panel_ext.py` receives it and:
-   - Sets `Navtarget` (read-only) = the target URL
-   - Sets `Navtargetfolder` (read-only) = the extracted folder name
-   - Pulses `Navnext` or `Navprev` (momentary True→False)
-   - Pulses `Navbtnpressed` (always, regardless of direction)
-4. TD user can:
-   - Wire a CHOP Execute to `Navnext` pulse → call `GoToTarget()`
-   - Press the `Navgo` pulse button manually
-   - Run custom logic (transitions, data saves) before navigating
+1. A web page button calls `window.TDUI.buttonPressed(this)`. It reads its `data-td-id` and `data-td-action`.
+   - Actions can be `"pulse"` or `"page:page_name"`.
+2. Inside TouchDesigner, the panel receives the WebSocket message and instantly writes a single row to its internal `button_event_data` Table DAT.
+   - The row contains: `button_id`, `action`, `target_page`, and the calculated `page_index`.
+3. The global `button_execute` DAT Execute script (created automatically by the Bootstrapper) listens to ALL `out_buttons` DATs across the project using the wildcard `web_*/out_buttons`.
+4. When `button_execute` triggers:
+   - If the action is `page`, it automatically tells the global `Web_Output` Switch TOP to change its index to the correct `page_index`.
+   - If the action is `pulse`, you can add your own custom logic to the `button_execute` script to handle it!
 
-### Auto-Navigation (Simplest Setup)
-If you just want buttons to navigate immediately without custom logic:
-```python
-# In the Panel COMP's CHOP Execute, watching the Navnext/Navprev channels:
-def onOffToOn(channel, sampleIndex, val, prev):
-    if channel.name in ['Navnext', 'Navprev', 'Navbtnpressed']:
-        op('WebUI_Panel').ext.WebUIPanelExt.GoToTarget()
-```
-
-### Local Browser Testing
-When testing locally in Chrome (no `cefQuery` available), `navigateToPage()` falls back to standard browser navigation automatically.
+### UI Coordinate Management (Clean Parameter Dropdowns)
+Instead of a massively cluttered parameter window showing X/Y coordinates for every single element simultaneously, the UI uses a clean dropdown approach:
+- Select a web panel component and go to the **Text** parameter page.
+- At the bottom, beneath the visual divider line, use the **Target Element (Pos)** dropdown to select which element you want to move.
+- Adjust the **X Coordinate** and **Y Coordinate** sliders beneath it. 
+- The sliders dynamically update to show the current position of whatever element you selected, and moving them instantly saves the new position to `content.json`.
 
 ---
 

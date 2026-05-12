@@ -269,6 +269,35 @@ class WebUIPanelExt:
                     pass
 
         # ================================================================= #
+        # STEP 8 — button_event_data (Table DAT) & out_buttons (Out DAT)
+        # ================================================================= #
+        found_bdat = self.ownerComp.findChildren(type=td.tableDAT, name='button_event_data', depth=1)
+        b_dat = found_bdat[0] if found_bdat else None
+
+        if not b_dat:
+            try:
+                b_dat = self.ownerComp.create(td.tableDAT, 'button_event_data')
+                b_dat.nodeX = 0
+                b_dat.nodeY = -450
+                b_dat.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
+                print("[WebUI Panel] Setup: button_event_data (Table DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create Table DAT: {e}")
+
+        found_bout = self.ownerComp.findChildren(type=td.outDAT, name='out_buttons', depth=1)
+        bout_dat = found_bout[0] if found_bout else None
+
+        if not bout_dat and b_dat:
+            try:
+                bout_dat = self.ownerComp.create(td.outDAT, 'out_buttons')
+                bout_dat.nodeX = 150
+                bout_dat.nodeY = -450
+                bout_dat.inputConnectors[0].connect(b_dat)
+                print("[WebUI Panel] Setup: out_buttons (Out DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create Out DAT: {e}")
+
+        # ================================================================= #
         # DONE
         # ================================================================= #
         print(
@@ -278,7 +307,8 @@ class WebUIPanelExt:
             f"  3. Panel CHOP     : {panel_chop.name if panel_chop else 'FAILED'}\n"
             f"  4. Filter CHOP    : {filter_chop.name if filter_chop else 'FAILED'}\n"
             f"  5. Out CHOP       : {out_chop.name if out_chop else 'FAILED'}\n"
-            f"  6. chopexec1      : {chop_exec.name if chop_exec else 'FAILED'}"
+            f"  6. chopexec1      : {chop_exec.name if chop_exec else 'FAILED'}\n"
+            f"  7. Out DAT        : {bout_dat.name if bout_dat else 'FAILED'}"
         )
         return True
 
@@ -383,7 +413,7 @@ class WebUIPanelExt:
         
         try:
             # ---- Destroy old auto-generated pages (keep built-in ones) ---- #
-            auto_page_names = ['Content', 'Positions', 'Animations', 'Pagesettings', 'Buttons']
+            auto_page_names = ['Text', 'Content', 'Positions', 'Animations', 'Pagesettings', 'Buttons']
             for page_name in auto_page_names:
                 try:
                     existing = self.ownerComp.customPages
@@ -393,10 +423,11 @@ class WebUIPanelExt:
                 except Exception:
                     pass
 
-            # ====================== CONTENT PAGE ========================= #
-            content_page = self.ownerComp.appendCustomPage('Content')
+            # ====================== TEXT PAGE ========================= #
+            text_page = self.ownerComp.appendCustomPage('Text')
             elements = schema_dict.get('elements', {})
             content_data = data.get('content', {})
+            pos_data = data.get('positions', {})
             
             # Collect all element IDs across all type groups
             all_ids = []
@@ -406,44 +437,51 @@ class WebUIPanelExt:
             
             for elem_id in all_ids:
                 # Create a String parameter for each element
-                par = content_page.appendStr(
+                par = text_page.appendStr(
                     self._sanitizeParName(elem_id),
-                    label=elem_id
+                    label=self._formatLabel(elem_id)
                 )
                 # Pre-fill with the value from content.json if it exists
                 default_val = content_data.get(elem_id, '')
                 if len(par) > 0:
                     par[0].default = str(default_val)
                     par[0].val = str(default_val)
+                    
+            if all_ids:
+                # Add a dropdown menu to select the target element for positioning
+                par_target = text_page.appendMenu(
+                    'Targetelement',
+                    label='Target Element (Pos)'
+                )
+                if len(par_target) > 0:
+                    par_target[0].menuNames = all_ids
+                    par_target[0].menuLabels = [self._formatLabel(eid) for eid in all_ids]
+                    par_target[0].default = all_ids[0]
+                    par_target[0].val = all_ids[0]
+                    par_target[0].startSection = True  # Creates a visual divider line
 
-            # ===================== POSITIONS PAGE ======================== #
-            positions_page = self.ownerComp.appendCustomPage('Positions')
-            pos_data = data.get('positions', {})
-            
-            for elem_id in all_ids:
-                pos = pos_data.get(elem_id, {'x': 0, 'y': 0})
+                # Add separate Float parameters to bring back the sliders ("levers")
+                first_pos = pos_data.get(all_ids[0], {'x': 0, 'y': 0})
                 
-                # X position
-                par_x = positions_page.appendFloat(
-                    self._sanitizeParName(elem_id) + 'x',
-                    label=f"{elem_id} X"
+                par_x = text_page.appendFloat(
+                    'Elementposx',
+                    label="X Coordinate"
                 )
                 if len(par_x) > 0:
-                    par_x[0].default = float(pos.get('x', 0))
-                    par_x[0].val = float(pos.get('x', 0))
+                    par_x[0].default = float(first_pos.get('x', 0))
+                    par_x[0].val = float(first_pos.get('x', 0))
                     par_x[0].min = -2000
                     par_x[0].max = 2000
                     par_x[0].clampMin = False
                     par_x[0].clampMax = False
-                
-                # Y position
-                par_y = positions_page.appendFloat(
-                    self._sanitizeParName(elem_id) + 'y',
-                    label=f"{elem_id} Y"
+                    
+                par_y = text_page.appendFloat(
+                    'Elementposy',
+                    label="Y Coordinate"
                 )
                 if len(par_y) > 0:
-                    par_y[0].default = float(pos.get('y', 0))
-                    par_y[0].val = float(pos.get('y', 0))
+                    par_y[0].default = float(first_pos.get('y', 0))
+                    par_y[0].val = float(first_pos.get('y', 0))
                     par_y[0].min = -2000
                     par_y[0].max = 2000
                     par_y[0].clampMin = False
@@ -456,7 +494,7 @@ class WebUIPanelExt:
             for anim_key, anim_val in anim_data.items():
                 par = animations_page.appendStr(
                     self._sanitizeParName(anim_key),
-                    label=anim_key
+                    label=self._formatLabel(anim_key)
                 )
                 if len(par) > 0:
                     par[0].default = str(anim_val)
@@ -553,6 +591,19 @@ class WebUIPanelExt:
             
         return clean
 
+    def _formatLabel(self, name):
+        """
+        Converts snake_case or camelCase strings into Title Case with spaces
+        to match TouchDesigner's standard label conventions.
+        """
+        import re
+        # Convert camelCase to snake_case first
+        s1 = re.sub('(.)([A-Z][a-z]+)', r'\1_\2', str(name))
+        snake = re.sub('([a-z0-9])([A-Z])', r'\1_\2', s1).lower()
+        # Convert snake_case to Title Case words
+        words = [w.capitalize() for w in snake.split('_') if w]
+        return ' '.join(words)
+
     def _parNameToJsonKey(self, par_name):
         """
         Reverse lookup: given a sanitized par name, find the original
@@ -612,43 +663,55 @@ class WebUIPanelExt:
                         print(f"[WebUI Panel] Could not set Web Render TOP URL: {e}")
             return
 
-        # ----- CONTENT parameters → setContent() ----- #
-        if page == 'content':
-            json_key = self._parNameToJsonKey(par_name)
-            payload = json.dumps({json_key: new_value})
-            self._execJS(f"window.TDUI.setContent({payload})")
-            
-            # Persist to disk
-            data = self._readPageJson()
-            data.setdefault('content', {})[json_key] = new_value
-            self._writePageJson(data)
+        # ----- TEXT parameters → setContent() and setPositions() ----- #
+        if page == 'text':
+            if par_name == 'Targetelement':
+                # User changed the dropdown selection. Load its coordinates into the slider.
+                data = self._readPageJson()
+                pos_data = data.get('positions', {})
+                elem_id = new_value
+                pos = pos_data.get(elem_id, {'x': 0, 'y': 0})
+                
+                self._suppress_callbacks = True
+                try:
+                    if hasattr(self.ownerComp.par, 'Elementposx'):
+                        self.ownerComp.par.Elementposx.val = float(pos.get('x', 0))
+                    if hasattr(self.ownerComp.par, 'Elementposy'):
+                        self.ownerComp.par.Elementposy.val = float(pos.get('y', 0))
+                finally:
+                    self._suppress_callbacks = False
+                return
 
-        # ----- POSITIONS parameters → setPositions() ----- #
-        elif page == 'positions':
-            # Par names end in 'x' or 'y' (e.g. 'Maintitlex', 'Maintitley')
-            axis = par_name[-1].lower()  # 'x' or 'y'
-            base_par_name = par_name[:-1]
-            json_key = self._parNameToJsonKey(base_par_name)
-            
-            # Read the companion axis value
-            companion_axis = 'y' if axis == 'x' else 'x'
-            companion_par_name = base_par_name + companion_axis
-            companion_val = 0
-            if hasattr(self.ownerComp.par, companion_par_name):
-                companion_val = getattr(self.ownerComp.par, companion_par_name).eval()
-            
-            if axis == 'x':
-                pos = {'x': float(new_value), 'y': float(companion_val)}
+            elif par_name in ('Elementposx', 'Elementposy'):
+                # User is moving the shared position slider.
+                if not hasattr(self.ownerComp.par, 'Targetelement'):
+                    return
+                elem_id = self.ownerComp.par.Targetelement.eval()
+                
+                try:
+                    val_x = self.ownerComp.par.Elementposx.eval()
+                    val_y = self.ownerComp.par.Elementposy.eval()
+                except Exception:
+                    return
+                
+                pos = {'x': float(val_x), 'y': float(val_y)}
+                payload = json.dumps({elem_id: pos})
+                self._execJS(f"window.TDUI.setPositions({payload})")
+                
+                # Persist
+                data = self._readPageJson()
+                data.setdefault('positions', {})[elem_id] = pos
+                self._writePageJson(data)
             else:
-                pos = {'x': float(companion_val), 'y': float(new_value)}
-            
-            payload = json.dumps({json_key: pos})
-            self._execJS(f"window.TDUI.setPositions({payload})")
-            
-            # Persist
-            data = self._readPageJson()
-            data.setdefault('positions', {})[json_key] = pos
-            self._writePageJson(data)
+                # This is a content/text parameter
+                json_key = self._parNameToJsonKey(par_name)
+                payload = json.dumps({json_key: new_value})
+                self._execJS(f"window.TDUI.setContent({payload})")
+                
+                # Persist to disk
+                data = self._readPageJson()
+                data.setdefault('content', {})[json_key] = new_value
+                self._writePageJson(data)
 
         # ----- ANIMATION parameters → setAnimations() ----- #
         elif page == 'animations':
@@ -708,7 +771,25 @@ class WebUIPanelExt:
             action = parts[2] if len(parts) >= 3 else 'pulse'
             target_page = parts[3] if len(parts) >= 4 and action == 'page' else ''
             
-            print(f"[WebUI Panel] Button pressed: id={button_id}, action={action}, target={target_page}")
+            # calculate page index
+            page_index = -1
+            if target_page:
+                project = self._getProjectPath()
+                if project:
+                    pages_dir = os.path.join(project, 'pages')
+                    if os.path.exists(pages_dir):
+                        pages = sorted([d for d in os.listdir(pages_dir) if os.path.isdir(os.path.join(pages_dir, d))])
+                        if target_page in pages:
+                            page_index = pages.index(target_page)
+            
+            print(f"[WebUI Panel] Button pressed: id={button_id}, action={action}, target={target_page}, index={page_index}")
+            
+            # Update the Table DAT for easy Dat Execute usage
+            b_dat = self.ownerComp.op('button_event_data')
+            if b_dat:
+                b_dat.clear()
+                b_dat.appendRow(['button_id', 'action', 'target_page', 'page_index'])
+                b_dat.appendRow([button_id, action, target_page, page_index])
             
             # Update the read-only parameters so TD can see what was pressed
             self._suppress_callbacks = True

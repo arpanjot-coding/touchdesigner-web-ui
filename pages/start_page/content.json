@@ -1,18 +1,18 @@
 {
     "content": {
-        "main_title": "MERCEDES-AMG PETRONAS",
-        "sub_title": "Interactive Data Explorer",
-        "intro_text": "Experience the telemetry, strategy, and engineering behind 8 consecutive World Championships. Tap the screen to begin.",
-        "start_btn": "ENTER THE GARAGE"
+        "title_1": "MERCEDES-AMG PETRONAS",
+        "title_2": "Interactive Data Explorer",
+        "main_text_1": "Experience the telemetry, strategy, and engineering behind 8 consecutive World Championships. Tap the screen to begin.",
+        "button_1": "ENTER THE GARAGE"
     },
     "positions": {
-        "main_title": { "x": 0, "y": 0 },
-        "sub_title": { "x": 0, "y": 0 },
-        "intro_text": { "x": 0, "y": 0 },
-        "start_btn": { "x": 0, "y": 0 }
+        "title_1": { "x": 0, "y": 0 },
+        "title_2": { "x": 0, "y": 0 },
+        "main_text_1": { "x": 0, "y": 0 },
+        "button_1": { "x": 0, "y": 0 }
     },
     "animations": {
-        "spinSpeed": "5s",
-        "panelFade": "1s"
+        "spinSpeed": "10s",
+        "panelFade": "1.5s"
     }
 }

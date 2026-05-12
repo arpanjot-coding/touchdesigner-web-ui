@@ -1,69 +1,69 @@
 {
     "content": {
-        "main_title": "2014 SEASON",
-        "sub_title": "The Dawn of the Hybrid Era",
-        "stat_1_value": "16",
-        "stat_1_label": "Race Wins",
-        "stat_2_value": "18",
-        "stat_2_label": "Pole Positions",
-        "section_1_title": "W05 Hybrid",
-        "section_1_body": "The F1 W05 Hybrid claimed 16 wins, 18 pole positions, 12 fastest laps and 31 podium finishes. It remains one of the most dominant cars in F1 history.",
-        "section_2_title": "Engine Specs",
-        "section_2_body": "PU106A Hybrid, 1.6 L Direct Injection V6 Turbocharged engine.",
-        "section_2_body2": "Over 800+ Horsepower with MGU-K and MGU-H integration.",
-        "prev_btn": "PREVIOUS",
-        "next_btn": "NEXT "
+        "title_1": "2014 SEASON",
+        "title_2": "The Dawn of the Hybrid Era",
+        "value_1": "16",
+        "label_1": "Race Wins",
+        "value_2": "18",
+        "label_2": "Pole Positions",
+        "section_title_1": "W05 Hybrid",
+        "main_text_1": "The F1 W05 Hybrid claimed 16 wins, 18 pole positions, 12 fastest laps and 31 podium finishes. It remains one of the most dominant cars in F1 history.",
+        "section_title_2": "Engine Specs",
+        "main_text_2": "PU106A Hybrid, 1.6 L Direct Injection V6 Turbocharged engine.",
+        "main_text_3": "Over 800+ Horsepower with MGU-K and MGU-H integration.",
+        "button_1": "PREVIOUS",
+        "button_2": "NEXT "
     },
     "positions": {
-        "main_title": {
+        "title_1": {
             "x": 0,
             "y": 0
         },
-        "sub_title": {
+        "title_2": {
             "x": 0,
             "y": 0
         },
-        "stat_1_value": {
+        "value_1": {
             "x": 0,
             "y": 0
         },
-        "stat_1_label": {
+        "label_1": {
             "x": 0,
             "y": 0
         },
-        "stat_2_value": {
+        "value_2": {
             "x": 0,
             "y": 0
         },
-        "stat_2_label": {
+        "label_2": {
             "x": 0,
             "y": 0
         },
-        "section_1_title": {
+        "section_title_1": {
             "x": 0,
             "y": 0
         },
-        "section_1_body": {
+        "main_text_1": {
             "x": 0,
             "y": 0
         },
-        "section_2_title": {
+        "section_title_2": {
             "x": 0,
             "y": 0
         },
-        "section_2_body": {
+        "main_text_2": {
             "x": 0,
             "y": 0
         },
-        "section_2_body2": {
+        "main_text_3": {
             "x": 0,
             "y": 0
         },
-        "prev_btn": {
+        "button_1": {
             "x": 0,
             "y": 0
         },
-        "next_btn": {
+        "button_2": {
             "x": 0,
             "y": 0
         }
