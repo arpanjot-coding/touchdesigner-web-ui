@@ -278,7 +278,7 @@ class WebUIPanelExt:
             try:
                 b_dat = self.ownerComp.create(td.tableDAT, 'button_event_data')
                 b_dat.nodeX = 0
-                b_dat.nodeY = -450
+                b_dat.nodeY = -650
                 b_dat.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
                 print("[WebUI Panel] Setup: button_event_data (Table DAT) created.")
             except Exception as e:
@@ -291,7 +291,7 @@ class WebUIPanelExt:
             try:
                 bout_dat = self.ownerComp.create(td.outDAT, 'out_buttons')
                 bout_dat.nodeX = 150
-                bout_dat.nodeY = -450
+                bout_dat.nodeY = -650
                 bout_dat.inputConnectors[0].connect(b_dat)
                 print("[WebUI Panel] Setup: out_buttons (Out DAT) created.")
             except Exception as e:

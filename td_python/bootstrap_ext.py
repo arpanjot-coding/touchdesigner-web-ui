@@ -32,6 +32,9 @@ class WebUIBootstrapExt:
         
         # Initialize status to 0 (Idle)
         self._set_chop_status(0)
+        
+        # Setup the internal visual UI (runs after a short delay so nodes exist)
+        run("args[0]._setup_ui_nodes()", self, delayFrames=10, delayRef=ownerComp)
 
     # ------------------------------------------------------------------ #
     #   INTERNAL SETUP
@@ -51,18 +54,122 @@ class WebUIBootstrapExt:
                 status_chop.nodeY = -150
                 status_chop.par.name0 = 'status'
                 
-            # Create Out CHOP to expose the signal on the COMP's right side
-            out_chop = self.ownerComp.op('out_status')
-            if not out_chop:
-                out_chop = self.ownerComp.create(outCHOP, 'out_status')
-                out_chop.nodeX = 150
-                out_chop.nodeY = -150
-                out_chop.inputConnectors[0].connect(status_chop)
+            # Create Null CHOP to expose the final value
+            null_chop = self.ownerComp.op('null_status')
+            if not null_chop:
+                null_chop = self.ownerComp.create(nullCHOP, 'null_status')
+                null_chop.nodeX = 150
+                null_chop.nodeY = -150
+                null_chop.inputConnectors[0].connect(status_chop)
+                
+            # Clean up the old out_status node if it exists
+            old_out = self.ownerComp.op('out_status')
+            if old_out:
+                old_out.destroy()
                 
             # Set the value
             status_chop.par.value0 = status_code
         except Exception as e:
             print(f"[WebUI Bootstrap] Could not update CHOP status: {e}")
+
+    def _setup_ui_nodes(self):
+        """Creates an internal UI to display the build status on the COMP's background, and makes it clickable."""
+        comp = self.ownerComp
+        startY = -350
+        
+        states = [
+            {'name': 'idle', 'text': 'Idle', 'color': (0.5, 0.5, 0.5)},
+            {'name': 'processing', 'text': 'Processing', 'color': (1.0, 1.0, 0.0)},
+            {'name': 'success', 'text': 'Success', 'color': (0.0, 1.0, 0.0)},
+            {'name': 'failure', 'text': 'Failure', 'color': (1.0, 0.0, 0.0)}
+        ]
+        
+        switch_inputs = []
+        try:
+            # Create TOPs
+            for i, state in enumerate(states):
+                const_name = state['name']
+                const_top = comp.op(const_name)
+                if not const_top:
+                    const_top = comp.create(constantTOP, const_name)
+                    const_top.nodeX = 0
+                    const_top.nodeY = startY - (i * 150)
+                    const_top.par.colorr = state['color'][0]
+                    const_top.par.colorg = state['color'][1]
+                    const_top.par.colorb = state['color'][2]
+                    const_top.par.resolutionw = 512
+                    const_top.par.resolutionh = 512
+                    
+                text_name = f"text{i+1}"
+                text_top = comp.op(text_name)
+                if not text_top:
+                    text_top = comp.create(textTOP, text_name)
+                    text_top.nodeX = 150
+                    text_top.nodeY = startY - (i * 150)
+                    text_top.inputConnectors[0].connect(const_top)
+                    text_top.par.text = state['text']
+                    text_top.par.fontcolorr = 0
+                    text_top.par.fontcolorg = 0
+                    text_top.par.fontcolorb = 0
+                    text_top.par.autosize = 1 # Auto-fit
+                
+                switch_inputs.append(text_top)
+                
+            switch_top = comp.op('switch1')
+            if not switch_top:
+                switch_top = comp.create(switchTOP, 'switch1')
+                switch_top.nodeX = 300
+                switch_top.nodeY = startY - 200
+                for text_top in switch_inputs:
+                    switch_top.inputConnectors[len(switch_top.inputConnectors)].connect(text_top)
+                switch_top.par.index.expr = "op('null_status')['status']"
+                
+            status_out = comp.op('status_out')
+            if not status_out:
+                status_out = comp.create(nullTOP, 'status_out')
+                status_out.nodeX = 450
+                status_out.nodeY = startY - 200
+                status_out.inputConnectors[0].connect(switch_top)
+                
+            # Set the background TOP
+            comp.par.top = './status_out'
+            
+            # --- CLICK DETECTION ---
+            panel_chop = comp.op('panel1')
+            if not panel_chop:
+                panel_chop = comp.create(panelCHOP, 'panel1')
+                panel_chop.nodeX = 0
+                panel_chop.nodeY = startY - 650
+                
+            select_chop = comp.op('select1')
+            if not select_chop:
+                select_chop = comp.create(selectCHOP, 'select1')
+                select_chop.nodeX = 150
+                select_chop.nodeY = startY - 650
+                select_chop.inputConnectors[0].connect(panel_chop)
+                select_chop.par.channames = 'select'
+                
+            chop_exec = comp.op('chopexec1')
+            if not chop_exec:
+                chop_exec = comp.create(chopexecuteDAT, 'chopexec1')
+                chop_exec.nodeX = 300
+                chop_exec.nodeY = startY - 650
+                chop_exec.par.chops = 'select1'
+                chop_exec.par.offtoon = True
+                chop_exec.par.ontooff = False
+                chop_exec.par.valuechange = False
+                
+                code = (
+                    "def onOffToOn(channel, sampleIndex, val, prev):\n"
+                    "    if hasattr(parent().ext, 'WebUIBootstrapExt'):\n"
+                    "        print('[WebUI Bootstrap] UI clicked. Rebuilding...')\n"
+                    "        parent().ext.WebUIBootstrapExt.Rebuild()\n"
+                    "    return\n"
+                )
+                chop_exec.text = code
+                
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not setup internal UI nodes: {e}")
 
     def _SetupParExec(self):
         """Auto-creates a Parameter Execute DAT to listen for the Build/Rebuild pulse buttons."""
@@ -142,12 +249,20 @@ class WebUIBootstrapExt:
             return []
 
         page_folders = []
-        for f in sorted(os.listdir(pages_dir)):
+        for f in os.listdir(pages_dir):
             full_path = os.path.join(pages_dir, f)
             if os.path.isdir(full_path):
                 if os.path.exists(os.path.join(full_path, 'index.html')):
                     page_folders.append(f)
-        return page_folders
+                    
+        # Custom sort: 'start' pages first, 'end' pages last, alphabetical middle
+        def sort_key(name):
+            n = name.lower()
+            if n.startswith('start'): return -1
+            if n.startswith('end'): return 1
+            return 0
+            
+        return sorted(page_folders, key=lambda x: (sort_key(x), x))
 
     # ------------------------------------------------------------------ #
     #   PUBLIC: BUILD / REBUILD
@@ -359,13 +474,22 @@ class WebUIBootstrapExt:
         webtop.par.active.expr = 'parent().par.Active'
 
         # Create Out TOP and wire it up
-        out_top = panel.create(outTOP, 'out1')
+        out_top = panel.create(outTOP, 'web_page_out')
         out_top.nodeX = 150
         out_top.nodeY = -500
         out_top.inputConnectors[0].connect(webtop)
-
-        # Set panel background to the Out TOP (no ./ so it looks inside correctly)
-        panel.par.top = 'out1'
+        print(f"[WebUI Bootstrap] Created Out TOP inside {panel_name}")
+        
+        # Set panel background to the Out TOP using relative ./ syntax
+        # The path must be relative to inside the panel container
+        panel.par.top = './web_page_out'
+        
+        # Enable the container viewer so the background TOP is actually displayed
+        # This is equivalent to clicking the viewer toggle on the node
+        try:
+            panel.viewer = True
+        except Exception:
+            pass
 
         # Set extension to reference the internal Text DAT
         panel.par.extension1 = "me.op('panel_ext').module.WebUIPanelExt(me)"
@@ -452,8 +576,6 @@ class WebUIBootstrapExt:
             last_btn_table.nodeX = self.ownerComp.nodeX + 700
             last_btn_table.nodeY = self.ownerComp.nodeY - 550
             last_btn_table.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
-            # Enable viewer so they can see the data immediately
-            last_btn_table.viewer = True
             print(f"[WebUI Bootstrap] Created Table DAT: {table_name}")
 
         # Create a DAT Execute DAT watching all out_buttons directly
