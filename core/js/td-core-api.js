@@ -28,12 +28,16 @@ window.TDUI = {
      */
     initWebSocket: function() {
         if (this._ws) return;
+        this._wsRetryDelay = 2000;
+        this._wsRetryCount = 0;
         
         const connect = () => {
             this._ws = new WebSocket("ws://localhost:9980");
             
             this._ws.onopen = () => {
                 this._wsConnected = true;
+                this._wsRetryDelay = 2000;  // Reset backoff on success
+                this._wsRetryCount = 0;
                 console.log("TDUI: WebSocket connected to TouchDesigner.");
                 // Flush queued messages
                 while (this._wsQueue.length > 0) {
@@ -44,8 +48,11 @@ window.TDUI = {
             this._ws.onclose = () => {
                 this._wsConnected = false;
                 this._ws = null;
-                // Reconnect loop (every 2 seconds)
-                setTimeout(connect, 2000);
+                this._wsRetryCount++;
+                // Exponential backoff: 2s → 3s → 4.5s → ... → max 30s
+                this._wsRetryDelay = Math.min(this._wsRetryDelay * 1.5, 30000);
+                console.log(`TDUI: WebSocket disconnected. Retry #${this._wsRetryCount} in ${Math.round(this._wsRetryDelay/1000)}s...`);
+                setTimeout(connect, this._wsRetryDelay);
             };
             
             this._ws.onerror = (err) => {
@@ -66,8 +73,6 @@ window.TDUI = {
             this._ws.send(prefixed);
         } else {
             this._wsQueue.push(prefixed);
-            // Fallback for older projects that might somehow still have cefQuery
-            if (window.cefQuery) window.cefQuery({ request: prefixed });
         }
     },
     /**
@@ -189,14 +194,25 @@ window.TDUI = {
             const safeId = id.replace(/"/g, '\\"');
             const el = document.querySelector(`[data-td-id="${safeId}"]`);
             if (el) {
+                const safeVal = (value !== null && value !== undefined) ? value : '';
                 // Handle media differently than text
                 if (el.tagName === 'IMG' || el.tagName === 'VIDEO') {
                     if (value) el.src = value;
                 } else if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
-                    el.value = (value !== null && value !== undefined) ? value : '';
+                    el.value = safeVal;
+                } else if (el.hasAttribute('data-td-html')) {
+                    // Opt-in rich HTML content (use with trusted sources only)
+                    el.innerHTML = safeVal;
                 } else {
-                    // Strict null check prevents hiding the number 0
-                    el.innerHTML = (value !== null && value !== undefined) ? value : '';
+                    // Secure default: textContent prevents XSS injection
+                    el.textContent = safeVal;
+                }
+                // Re-trigger stat counter animation if value changed
+                if (el.classList.contains('td-stat-value') && window.TDStatCounter) {
+                    const prev = el.getAttribute('data-current-target') || '';
+                    if (prev !== String(value)) {
+                        window.TDStatCounter.init();
+                    }
                 }
             }
         }
@@ -284,6 +300,10 @@ window.TDUI = {
             if (masterData.cursor.color) {
                 document.documentElement.style.setProperty('--td-cursor-color', masterData.cursor.color);
             }
+            // Apply cursor size via CSS variable (preserves .pressed animation)
+            if (masterData.cursor.size) {
+                document.documentElement.style.setProperty('--td-cursor-size', masterData.cursor.size);
+            }
         }
 
         // Setup custom scrollbar dynamically by injecting a style tag
@@ -351,7 +371,7 @@ window.TDUI = {
         // Actually, we should check if we want to run the TD transition logic
         // We'll run the transition and send the signal regardless, because 
         // local dev testing is handled below by reading URL protocol
-        if (window.location.protocol === "file:" || window.cefQuery) {
+        if (this._wsConnected) {
             // Play exit transition before sending signal (visual polish)
             if (window.TDTransitions) {
                 window.TDTransitions.exit(sendSignal);
@@ -435,6 +455,7 @@ window.TDUI = {
         document.addEventListener('DOMContentLoaded', function() {
             window.TDUI.loadContentFromJson().then(function() {
                 window.TDUI.getSchema();
+                window.TDUI._wireInputListeners();
             });
         });
     } else {

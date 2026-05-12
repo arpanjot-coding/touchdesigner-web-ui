@@ -4,7 +4,8 @@
  * ==========================================
  */
 
-@import url('../../core/components/_components.css');
+/* Components are now loaded centrally via td-core-theme.css */
+/* .glow-text is defined centrally in td-core-theme.css */
 
 /* Override the container to perfectly center the panel */
 .td-container {
@@ -19,15 +20,6 @@
     align-items: center;
     gap: 2rem;
     min-width: min(50%, 100%);
-}
-
-/* 
- * GLOW TEXT: 
- * Uses the primary brand color to create a neon-like shadow effect.
- */
-.glow-text {
-    color: var(--td-accent-primary);
-    text-shadow: 0 0 15px var(--td-accent-primary);
 }
 
 .content-box {

@@ -28,6 +28,7 @@ class WebUIBootstrapExt:
     def __init__(self, ownerComp):
         self.ownerComp = ownerComp
         print("[WebUI Bootstrap] Extension initialized.")
+        run("args[0]._ensureBootstrapPars()", self, delayFrames=3, delayRef=ownerComp)
         run("args[0]._SetupParExec()", self, delayFrames=5, delayRef=ownerComp)
         
         # Initialize status to 0 (Idle)
@@ -35,6 +36,52 @@ class WebUIBootstrapExt:
         
         # Setup the internal visual UI (runs after a short delay so nodes exist)
         run("args[0]._setup_ui_nodes()", self, delayFrames=10, delayRef=ownerComp)
+
+    def _ensureBootstrapPars(self):
+        """Migrates 'Custom' tab → 'Settings' tab with professional sections."""
+        comp = self.ownerComp
+
+        # Already migrated?
+        has_settings = any(p.name == 'Settings' for p in comp.customPages)
+        if has_settings:
+            # Just make sure Scanpages exists
+            if not hasattr(comp.par, 'Scanpages'):
+                for page in comp.customPages:
+                    if page.name == 'Settings':
+                        page.appendPulse('Scanpages', label='Scan Pages')
+                        break
+            return
+
+        # ── Preserve existing values ──
+        proj_path = ''
+        if hasattr(comp.par, 'Projectpath'):
+            proj_path = comp.par.Projectpath.eval()
+
+        # ── Destroy old 'Custom' page ──
+        for page in list(comp.customPages):
+            if page.name == 'Custom':
+                page.destroy()
+
+        # ── Create 'Settings' page ──
+        s = comp.appendCustomPage('Settings')
+
+        # Section: Project
+        pp = s.appendStr('Projectpath', label='Project Path')[0]
+        pp.val = proj_path
+
+        # Section: Actions
+        b = s.appendPulse('Build', label='Build')
+        if b: b[0].startSection = True
+        s.appendPulse('Rebuild', label='Rebuild')
+        s.appendPulse('Scanpages', label='Scan Pages')
+
+        # Section: Status
+        st = s.appendStr('Status', label='Status')[0]
+        st.readOnly = True
+        st.val = 'Ready'
+        st.startSection = True
+
+        print("[WebUI Bootstrap] Settings tab created.")
 
     # ------------------------------------------------------------------ #
     #   INTERNAL SETUP
@@ -198,7 +245,7 @@ class WebUIBootstrapExt:
 
             try:
                 par_exec.par.op = self.ownerComp.path
-                par_exec.par.pars = 'Build Rebuild'
+                par_exec.par.pars = 'Build Rebuild Scanpages'
                 par_exec.par.pulse = True
             except Exception:
                 pass
@@ -209,6 +256,12 @@ class WebUIBootstrapExt:
             self.Build()
         elif par.name == 'Rebuild':
             self.Rebuild()
+        elif par.name == 'Scanpages':
+            self.ScanPages()
+        elif par.name == 'Pmoveup':
+            self._onMoveUp()
+        elif par.name == 'Pmovedown':
+            self._onMoveDown()
 
     def _updateStatus(self, msg):
         try:
@@ -265,13 +318,260 @@ class WebUIBootstrapExt:
         return sorted(page_folders, key=lambda x: (sort_key(x), x))
 
     # ------------------------------------------------------------------ #
-    #   PUBLIC: BUILD / REBUILD
+    #   PUBLIC: SCAN / BUILD / REBUILD
     # ------------------------------------------------------------------ #
 
+    def ScanPages(self):
+        """Scans /pages/ and populates the page_config table + Page Manager pars.
+        Does NOT build — lets the user configure order/enabled first."""
+        try:
+            project_path = self.ownerComp.par.Projectpath.eval()
+            if not project_path or not os.path.exists(project_path):
+                self._updateStatus("Error: Invalid Projectpath.")
+                return
+
+            raw_pages = self._scanPages(project_path)
+            if not raw_pages:
+                self._updateStatus("No pages found in /pages/.")
+                return
+
+            # Update page_config table (backing store)
+            pc = self._ensurePageConfig()
+            pc.clear()
+            pc.appendRow(['page_name', 'enabled', 'order'])
+            for i, name in enumerate(raw_pages):
+                pc.appendRow([name, '1', str(i)])
+
+            # Build visible Page Manager parameters
+            self._buildPageManagerPars()
+
+            self._updateStatus(
+                f"Scanned {len(raw_pages)} pages. "
+                f"Configure in 'Page Manager' tab, then click Build."
+            )
+        except Exception as e:
+            self._updateStatus(f"Scan error: {e}")
+
+    def _buildPageManagerPars(self):
+        """Creates a professional 'Pages' tab with sectioned layout:
+        
+        ── Navigation Order ──────────────
+           Page Order    start_page → page_one → end_page
+           
+        ── Pages ─────────────────────────
+           start_page    [On]
+           page_one      [On]
+           end_page      [Off]
+           
+        ── Reorder ───────────────────────
+           Select Page   [▼ dropdown ▼]
+           ▲ Move Up     [Pulse]
+           ▼ Move Down   [Pulse]
+        """
+        comp = self.ownerComp
+        pc = self.ownerComp.op('page_config')
+        if not pc or pc.numRows < 2:
+            return
+
+        # Remove old pages (check both old and new names)
+        for page in list(comp.customPages):
+            if page.name in ('Pagemanager', 'Pages'):
+                page.destroy()
+
+        pm = comp.appendCustomPage('Pages')
+
+        # Read pages in order from page_config
+        rows = []
+        for row in range(1, pc.numRows):
+            name = pc[row, 'page_name'].val
+            enabled = pc[row, 'enabled'].val
+            order = pc[row, 'order'].val
+            try:
+                order_int = int(order)
+            except ValueError:
+                order_int = 999
+            rows.append((order_int, name, enabled))
+        rows.sort(key=lambda x: x[0])
+
+        # ── Section: Navigation Order ──
+        order_str = ' \u2192 '.join(name for _, name, en in rows if en == '1')
+        po = pm.appendStr('Pageorder', label='Navigation Order')[0]
+        po.val = order_str or '(none enabled)'
+        po.readOnly = True
+
+        # ── Section: Pages (enabled/disabled) ──
+        for i, (_, name, enabled) in enumerate(rows):
+            pe = pm.appendToggle(f'Penabled{i}', label=name)[0]
+            pe.val = (enabled == '1')
+            if i == 0:
+                pe.startSection = True
+
+        # ── Section: Reorder ──
+        page_names = [name for _, name, _ in rows]
+        sel = pm.appendMenu('Selectpage', label='Select Page')[0]
+        sel.menuNames = page_names
+        sel.menuLabels = [f'{i}: {n}' for i, n in enumerate(page_names)]
+        if page_names:
+            sel.val = page_names[0]
+        sel.startSection = True
+
+        up = pm.appendPulse('Pmoveup', label='\u25b2 Move Up')
+        dn = pm.appendPulse('Pmovedown', label='\u25bc Move Down')
+
+        # Make sure parexec watches everything
+        self._updateParExecWatch()
+
+        print(f"[WebUI Bootstrap] Page Manager: {len(rows)} pages ready.")
+
+    def _updateParExecWatch(self):
+        """Updates the parexec1 DAT to watch all parameters."""
+        par_exec = self.ownerComp.op('parexec1')
+        if not par_exec:
+            return
+        try:
+            par_exec.par.pars = '*'
+            par_exec.par.pulse = True
+            par_exec.par.valuechange = True
+        except Exception:
+            pass
+        # Ensure the callbacks include onValueChange for toggles
+        code = (
+            "def onPulse(par):\n"
+            "    if hasattr(par.owner.ext, 'WebUIBootstrapExt'):\n"
+            "        par.owner.ext.WebUIBootstrapExt.onPulse(par)\n"
+            "    return\n"
+            "\n"
+            "def onValueChange(par, prev):\n"
+            "    if hasattr(par.owner.ext, 'WebUIBootstrapExt'):\n"
+            "        par.owner.ext.WebUIBootstrapExt.onParValueChange(par, prev)\n"
+            "    return\n"
+        )
+        par_exec.text = code
+
+    def _onMoveUp(self):
+        """Moves the selected page up one position."""
+        self._syncPageConfigFromPars()
+        pc = self.ownerComp.op('page_config')
+        if not pc or not hasattr(self.ownerComp.par, 'Selectpage'):
+            return
+
+        selected = self.ownerComp.par.Selectpage.eval()
+        rows = self._getOrderedRows(pc)
+        idx = next((i for i, r in enumerate(rows) if r[0] == selected), -1)
+
+        if idx > 0:
+            rows[idx], rows[idx-1] = rows[idx-1], rows[idx]
+            self._writeRows(pc, rows)
+            self._buildPageManagerPars()
+            # Re-select the moved page
+            try: self.ownerComp.par.Selectpage = selected
+            except: pass
+
+    def _onMoveDown(self):
+        """Moves the selected page down one position."""
+        self._syncPageConfigFromPars()
+        pc = self.ownerComp.op('page_config')
+        if not pc or not hasattr(self.ownerComp.par, 'Selectpage'):
+            return
+
+        selected = self.ownerComp.par.Selectpage.eval()
+        rows = self._getOrderedRows(pc)
+        idx = next((i for i, r in enumerate(rows) if r[0] == selected), -1)
+
+        if 0 <= idx < len(rows) - 1:
+            rows[idx], rows[idx+1] = rows[idx+1], rows[idx]
+            self._writeRows(pc, rows)
+            self._buildPageManagerPars()
+            try: self.ownerComp.par.Selectpage = selected
+            except: pass
+
+    def _getOrderedRows(self, pc):
+        """Returns [[name, enabled, order], ...] sorted by order."""
+        rows = []
+        for row in range(1, pc.numRows):
+            rows.append([
+                pc[row, 'page_name'].val,
+                pc[row, 'enabled'].val,
+                int(pc[row, 'order'].val)
+            ])
+        rows.sort(key=lambda x: x[2])
+        return rows
+
+    def _writeRows(self, pc, rows):
+        """Writes rows back to page_config with sequential order values."""
+        pc.clear()
+        pc.appendRow(['page_name', 'enabled', 'order'])
+        for i, r in enumerate(rows):
+            pc.appendRow([r[0], r[1], str(i)])
+
+    def _syncPageConfigFromPars(self):
+        """Syncs enabled toggles from Page Manager pars back to page_config."""
+        pc = self.ownerComp.op('page_config')
+        if not pc or pc.numRows < 2:
+            return
+
+        rows = self._getOrderedRows(pc)
+
+        # Update enabled from toggle pars
+        for i, r in enumerate(rows):
+            par_name = f'Penabled{i}'
+            if hasattr(self.ownerComp.par, par_name):
+                val = getattr(self.ownerComp.par, par_name).eval()
+                r[1] = '1' if val else '0'
+
+        self._writeRows(pc, rows)
+
+    def onParValueChange(self, par, prev):
+        """Called when a Page Manager toggle changes — updates the order display."""
+        if par.name.startswith('Penabled'):
+            self._syncPageConfigFromPars()
+            # Update the order display
+            pc = self.ownerComp.op('page_config')
+            if pc:
+                rows = self._getOrderedRows(pc)
+                order_str = ' \u2192 '.join(r[0] for r in rows if r[1] == '1')
+                try: self.ownerComp.par.Pageorder = order_str or '(none enabled)'
+                except: pass
+
+    def _ensurePageConfig(self):
+        """Creates the page_config Table DAT inside the bootstrap if missing."""
+        pc = self.ownerComp.op('page_config')
+        if not pc:
+            pc = self.ownerComp.create(tableDAT, 'page_config')
+            pc.nodeX = 0
+            pc.nodeY = -500
+            pc.clear()
+            pc.appendRow(['page_name', 'enabled', 'order'])
+            print("[WebUI Bootstrap] Created page_config Table DAT.")
+        return pc
+
+    def _getEnabledPages(self):
+        """Reads page_config and returns enabled pages sorted by order."""
+        pc = self.ownerComp.op('page_config')
+        if not pc or pc.numRows < 2:
+            return []
+
+        pages = []
+        for row in range(1, pc.numRows):
+            name    = pc[row, 'page_name'].val
+            enabled = pc[row, 'enabled'].val
+            order   = pc[row, 'order'].val
+            if enabled == '1':
+                try:
+                    pages.append((int(order), name))
+                except ValueError:
+                    pages.append((999, name))
+
+        pages.sort(key=lambda x: x[0])
+        return [name for _, name in pages]
+
     def Build(self):
-        """Main entry point: Scans /pages/ and builds the full TD network."""
+        """Builds the TD network using enabled pages from page_config."""
         self._set_chop_status(1)  # 1 = Processing
         self._updateStatus("Starting build...")
+
+        # Sync enabled toggles from Page Manager pars → page_config
+        self._syncPageConfigFromPars()
 
         try:
             if not hasattr(self.ownerComp.par, 'Projectpath'):
@@ -284,40 +584,53 @@ class WebUIBootstrapExt:
             if not os.path.exists(project_path):
                 raise Exception(f"Path not found: {project_path}")
 
-            pages = self._scanPages(project_path)
-            if not pages:
-                raise Exception(f"No pages found in {os.path.join(project_path, 'pages')}")
+            # If page_config doesn't exist yet, auto-scan first
+            pc = self.ownerComp.op('page_config')
+            if not pc or pc.numRows < 2:
+                self.ScanPages()
 
-            self._updateStatus(f"Found {len(pages)} pages: {', '.join(pages)}. Building...")
+            pages = self._getEnabledPages()
+            if not pages:
+                raise Exception("No enabled pages in page_config. Click 'Scan Pages' first.")
+
+            self._updateStatus(f"Building {len(pages)} pages: {', '.join(pages)}...")
 
             # 1. Create Master COMP
             self._createMasterComp(project_path)
 
-            # 2. Create Panel COMPs for each page
+            # 2. Create Panel COMPs for each enabled page (in order)
             for page in pages:
                 self._createPanelComp(project_path, page)
 
             # 3. Create Startup DAT
             self._createStartupDAT()
-            
-            # 4. Create Transition COMP (wires TOPs + DATs, owns button logic internally)
-            self._createTransitionComp(pages)
+
+            # 4. Create Transition chain (one per page pair, auto-wired)
+            self._createTransitionChain(pages)
 
             # 5. Create Touch Chain at project1 level (mouse + keyboard)
             self._createTouchChain()
 
-            # 6. Enable viewers on all nodes so contents are visible
+            # 6. Create web_output Null TOP and wire from transition
+            self._createWebOutput()
+
+            # 7. Create Analytics COMP (session tracking, CSV export)
+            self._createAnalyticsComp(project_path)
+
+            # 8. Enable viewers on all nodes so contents are visible
             self._enableViewers()
 
-            self._updateStatus(f"Success! Built master + {len(pages)} panels + Transition + Touch.")
+            self._updateStatus(
+                f"Success! {len(pages)} pages built in order: {' → '.join(pages)}"
+            )
             self._set_chop_status(2)  # 2 = Success
-            
+
         except Exception as e:
             self._updateStatus(f"Error: {e}")
             self._set_chop_status(3)  # 3 = Failure
 
     def Rebuild(self):
-        """Destroys all auto-created operators and runs Build() from scratch."""
+        """Destroys all auto-created operators, re-scans pages, and builds from scratch."""
         self._set_chop_status(1)  # 1 = Processing
         self._updateStatus("Rebuilding...")
         parent_comp = self.ownerComp.parent()
@@ -330,14 +643,19 @@ class WebUIBootstrapExt:
             master.destroy()
             print("[WebUI Bootstrap] Destroyed web_UI")
 
-        # Destroy panels (scan pages to know what names to look for)
+        # Destroy panels — check both page_config and disk scan
+        panels_to_destroy = set()
         if project_path:
-            pages = self._scanPages(project_path)
-            for page in pages:
-                panel = parent_comp.op(f'web_{page}')
-                if panel:
-                    panel.destroy()
-                    print(f"[WebUI Bootstrap] Destroyed web_{page}")
+            panels_to_destroy.update(self._scanPages(project_path))
+        pc = self.ownerComp.op('page_config')
+        if pc:
+            for row in range(1, pc.numRows):
+                panels_to_destroy.add(pc[row, 'page_name'].val)
+        for page in panels_to_destroy:
+            panel = parent_comp.op(f'web_{page}')
+            if panel:
+                panel.destroy()
+                print(f"[WebUI Bootstrap] Destroyed web_{page}")
 
         # Destroy startup DAT
         startup = parent_comp.op('execute1')
@@ -345,35 +663,79 @@ class WebUIBootstrapExt:
             startup.destroy()
             print("[WebUI Bootstrap] Destroyed execute1")
 
-        # Destroy switch TOP (legacy)
-        switch = parent_comp.op('Web_Output')
-        if switch:
-            switch.destroy()
-            print("[WebUI Bootstrap] Destroyed Web_Output")
+        # Destroy all transition COMPs (transition_0, transition_1, ...)
+        for child in list(parent_comp.children):
+            if child.name.startswith('transition_') or child.name == 'transition':
+                child.destroy()
+                print(f"[WebUI Bootstrap] Destroyed {child.name}")
+        # Destroy transition switch
+        ts = parent_comp.op('transition_switch')
+        if ts:
+            ts.destroy()
+            print("[WebUI Bootstrap] Destroyed transition_switch")
 
-        # Destroy transition COMP
-        trans = parent_comp.op('transition')
-        if trans:
-            trans.destroy()
-            print("[WebUI Bootstrap] Destroyed transition")
-
-        # Destroy legacy external button nodes if present from old builds
-        for name in ('Last_Button_Press', 'Web_Button_Merge', 'button_execute', 'Web_Output'):
-            old = parent_comp.op(name)
-            if old:
-                old.destroy()
-                print(f"[WebUI Bootstrap] Destroyed legacy node: {name}")
-
-        # Destroy touch chain nodes (centralised at project1 level)
-        for name in ('panel_touch', 'touch_filter', 'out_touch', 'touch_exec',
-                      'key_in', 'key_exec'):
+        # Destroy legacy nodes and analytics
+        for name in ('Last_Button_Press', 'Web_Button_Merge', 'button_execute',
+                      'Web_Output', 'panel_touch', 'touch_filter', 'out_touch',
+                      'touch_exec', 'key_in', 'key_exec', 'web_output',
+                      'analytics'):
             node = parent_comp.op(name)
             if node:
                 node.destroy()
-                print(f"[WebUI Bootstrap] Destroyed touch node: {name}")
+                print(f"[WebUI Bootstrap] Destroyed: {name}")
 
-        # Re-run build
+        # Re-scan pages (resets page_config to defaults from disk)
+        self.ScanPages()
+
+        # Build with the fresh config
         self.Build()
+
+    # ------------------------------------------------------------------ #
+    #   WEB OUTPUT: Null TOP at project1 level
+    # ------------------------------------------------------------------ #
+
+    def _createWebOutput(self):
+        """
+        Creates a Null TOP called 'web_output' at the project1 level.
+        This is the final render output — wired from the transition COMP's
+        first output connector. The parent container (project1) uses this
+        as its Background TOP.
+
+        Wiring is deferred 100 frames to ensure the transition COMP has
+        finished building its internal network.
+        """
+        parent_comp = self.ownerComp.parent()
+
+        web_out = parent_comp.op('web_output')
+        if not web_out:
+            web_out = parent_comp.create(nullTOP, 'web_output')
+            web_out.nodeX = self.ownerComp.nodeX + 900
+            web_out.nodeY = self.ownerComp.nodeY - 300
+            print("[WebUI Bootstrap] Created web_output (Null TOP)")
+
+        # Set the parent container's background to this Null TOP
+        try:
+            parent_comp.par.top = './web_output'
+            print("[WebUI Bootstrap] Set project1 Background TOP → ./web_output")
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not set Background TOP: {e}")
+
+        # Deferred wiring: first transition output → web_output
+        first_trans = parent_comp.op('transition_0')
+        if first_trans:
+            trans_path = first_trans.path
+            out_path = web_out.path
+            wire_code = (
+                f"_trans = op('{trans_path}')\n"
+                f"_out   = op('{out_path}')\n"
+                f"if _trans and _out and _trans.outputConnectors:\n"
+                f"    try:\n"
+                f"        _out.inputConnectors[0].connect(_trans.outputConnectors[0])\n"
+                f"        print('[Bootstrap] web_output wired from transition_0')\n"
+                f"    except Exception as e:\n"
+                f"        print('[Bootstrap] web_output wire error: ' + str(e))\n"
+            )
+            run(wire_code, delayFrames=100, delayRef=parent_comp)
 
     # ------------------------------------------------------------------ #
     #   TOUCH CHAIN: Mouse + Keyboard at project1 level
@@ -406,7 +768,7 @@ class WebUIBootstrapExt:
                 panel_touch.nodeY = base_y
                 # Blank component = monitor the COMP this node lives inside (project1)
                 try:
-                    panel_touch.par.select = 'insideu insidev lselect'
+                    panel_touch.par.select = 'insideu insidev lselect rollu'
                 except Exception:
                     pass
                 print("[WebUI Bootstrap] Created panel_touch (Panel CHOP)")
@@ -422,8 +784,8 @@ class WebUIBootstrapExt:
                 touch_filter.nodeY = base_y
                 touch_filter.inputConnectors[0].connect(panel_touch)
                 try:
-                    touch_filter.par.channames = 'lselect insideu insidev'
-                    touch_filter.par.renameto  = 'select insideu insidev'
+                    touch_filter.par.channames = 'lselect insideu insidev rollu'
+                    touch_filter.par.renameto  = 'select insideu insidev rollu'
                 except Exception:
                     pass
                 print("[WebUI Bootstrap] Created touch_filter (Select CHOP)")
@@ -452,20 +814,13 @@ class WebUIBootstrapExt:
                 touch_exec.nodeY = base_y
                 _touch_code = (
                     "# ── Centralised mouse router ──\n"
-                    "# Reads transition.par.Currentpage to find the active Web Render TOP\n"
-                    "# and forwards mouse events from the project1 Panel CHOP.\n"
+                    "# Uses transition.GetActiveWebTop() to find the active Web Render TOP.\n"
+                    "# No sort logic — the transition extension handles page resolution.\n"
                     "\n"
                     "def _get_web_top():\n"
-                    "    trans = parent().op('transition')\n"
-                    "    if not trans or not hasattr(trans.par, 'Currentpage'):\n"
-                    "        return None\n"
-                    "    idx = int(trans.par.Currentpage.eval())\n"
-                    "    panels = sorted([\n"
-                    "        c for c in parent().findChildren(type=containerCOMP, depth=1)\n"
-                    "        if c.name.startswith('web_') and c.name != 'web_UI'\n"
-                    "    ], key=lambda c: c.name)\n"
-                    "    if 0 <= idx < len(panels):\n"
-                    "        return panels[idx].op('web_page_path')\n"
+                    "    trans = parent().op('transition_0')\n"
+                    "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                    "        return trans.ext.WebUITransitionExt.GetActiveWebTop()\n"
                     "    return None\n"
                     "\n"
                     "def onValueChange(channel, sampleIndex, val, prev):\n"
@@ -474,6 +829,13 @@ class WebUIBootstrapExt:
                     "        if wt:\n"
                     "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
                     "                             op('out_touch')['insidev'][0], left=0)\n"
+                    "    elif channel.name == 'rollu':\n"
+                    "        wt = _get_web_top()\n"
+                    "        if wt and val != prev:\n"
+                    "            delta = int((val - prev) * 120)\n"
+                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                    "                             op('out_touch')['insidev'][0],\n"
+                    "                             left=0, wheel=delta)\n"
                     "    return\n"
                     "\n"
                     "def onOffToOn(channel, sampleIndex, val, prev):\n"
@@ -533,20 +895,13 @@ class WebUIBootstrapExt:
                     pass
                 _key_code = (
                     "# ── Centralised keyboard router ──\n"
-                    "# Reads transition.par.Currentpage to find the active Web Render TOP\n"
-                    "# and forwards keyboard events via sendKey().\n"
+                    "# Uses transition.GetActiveWebTop() to find the active Web Render TOP.\n"
+                    "# No sort logic — the transition extension handles page resolution.\n"
                     "\n"
                     "def _get_web_top():\n"
-                    "    trans = parent().op('transition')\n"
-                    "    if not trans or not hasattr(trans.par, 'Currentpage'):\n"
-                    "        return None\n"
-                    "    idx = int(trans.par.Currentpage.eval())\n"
-                    "    panels = sorted([\n"
-                    "        c for c in parent().findChildren(type=containerCOMP, depth=1)\n"
-                    "        if c.name.startswith('web_') and c.name != 'web_UI'\n"
-                    "    ], key=lambda c: c.name)\n"
-                    "    if 0 <= idx < len(panels):\n"
-                    "        return panels[idx].op('web_page_path')\n"
+                    "    trans = parent().op('transition_0')\n"
+                    "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                    "        return trans.ext.WebUITransitionExt.GetActiveWebTop()\n"
                     "    return None\n"
                     "\n"
                     "def onTableChange(dat):\n"
@@ -563,8 +918,9 @@ class WebUIBootstrapExt:
                     "        alt     = int(dat[row, 'alt'].val) if dat.cell(row, 'alt') else 0\n"
                     "        ctrl    = int(dat[row, 'ctrl'].val) if dat.cell(row, 'ctrl') else 0\n"
                     "        if key:\n"
-                    "            wt.sendKey(key, char=char, shift=bool(shift),\n"
-                    "                       alt=bool(alt), ctrl=bool(ctrl))\n"
+                    "            wt.sendKey(key, char=char,\n"
+                    "                       shift=bool(shift), alt=bool(alt),\n"
+                    "                       ctrl=bool(ctrl))\n"
                     "    except Exception as e:\n"
                     "        print(f'[Touch] Key forward error: {e}')\n"
                     "    return\n"
@@ -640,7 +996,22 @@ class WebUIBootstrapExt:
         print("[WebUI Bootstrap] Created master COMP: web_UI")
 
     def _createPanelComp(self, project_path, page_name):
-        """Creates a web_{page_name} panel COMP if it doesn't exist."""
+        """Creates a web_{page_name} panel COMP if it doesn't exist.
+        
+        Internal node layout (left → right):
+        
+          [web_page_path]  →  [web_render_out]  →  [web_page_out]
+          (Web Render TOP)    (Null TOP)            (Out TOP)
+          X=0, Y=0            X=250, Y=0            X=450, Y=0
+        
+          [panel_ext]         [parexec1]
+          (Text DAT)          (ParExec DAT)
+          X=0, Y=-200         X=250, Y=-200
+        
+          [button_event_data] →  [out_buttons]
+          (Table DAT)             (Out DAT)
+          X=0, Y=-350             X=250, Y=-350
+        """
         parent_comp = self.ownerComp.parent()
         panel_name = f'web_{page_name}'
         panel = parent_comp.op(panel_name)
@@ -649,7 +1020,7 @@ class WebUIBootstrapExt:
             print(f"[WebUI Bootstrap] Panel '{panel_name}' already exists. Skipping.")
             return
 
-        # Count existing panels for positioning
+        # Count existing panels for vertical stacking
         existing_panels = [
             c for c in parent_comp.findChildren(type=containerCOMP, depth=1)
             if c.name.startswith('web_') and c.name != 'web_UI'
@@ -659,16 +1030,18 @@ class WebUIBootstrapExt:
         panel.nodeX = self.ownerComp.nodeX + 350
         panel.nodeY = self.ownerComp.nodeY - (len(existing_panels) * 250)
 
-        # Set Layout parameters for responsive UI
+        # ── Layout: Fill parent ──────────────────────────────────────
         try:
             panel.par.hmode = 1              # Horizontal Mode: Fill
             panel.par.vmode = 1              # Vertical Mode: Fill
-            panel.par.sizefromwindow = True  # Size from Window: On
+            panel.par.sizefromwindow = True   # Size from Window
         except Exception as e:
             print(f"[WebUI Bootstrap] Layout param warning: {e}")
 
-        # Inject panel_ext.py as a Text DAT and sync it to the file on disk
+        # ── Extension: Inject panel_ext.py (synced to disk) ──────────
         ext_dat = panel.create(textDAT, 'panel_ext')
+        ext_dat.nodeX = 0
+        ext_dat.nodeY = -200
         script_path = os.path.join(project_path, 'td_python', 'panel_ext.py')
         if os.path.exists(script_path):
             ext_dat.par.file = script_path
@@ -678,9 +1051,9 @@ class WebUIBootstrapExt:
             panel_code = self._readScript(project_path, 'panel_ext.py')
             if panel_code:
                 ext_dat.text = panel_code
-        print(f"[WebUI Bootstrap] Injected and synced panel_ext.py into {panel_name}.")
+        print(f"[WebUI Bootstrap] Injected panel_ext.py into {panel_name}.")
 
-        # Create custom Settings page first so expressions don't fail on creation
+        # ── Custom parameters (Settings page) ────────────────────────
         cpage = panel.appendCustomPage('Settings')
         p_active = cpage.appendToggle('Active', label='Active')[0]
         p1 = cpage.appendStr('Projectpath', label='Projectpath')[0]
@@ -692,38 +1065,42 @@ class WebUIBootstrapExt:
         p2.val = page_name
         p3.val = 'web_page_path'
 
-        # Create Web Render TOP with dynamic URL
+        # ── Web Render TOP (the CEF browser instance) ────────────────
         webtop = panel.create(webrenderTOP, 'web_page_path')
         webtop.nodeX = 0
-        webtop.nodeY = -500
-        
-        url_str = f"file:///{project_path.replace(chr(92), '/').replace(' ', '%20')}/pages/{page_name}/index.html"
+        webtop.nodeY = 0
+
+        url_str = (f"file:///{project_path.replace(chr(92), '/').replace(' ', '%20')}"
+                   f"/pages/{page_name}/index.html")
         webtop.par.url = url_str
         webtop.par.active.expr = 'parent().par.Active'
 
-        # Create Out TOP and wire it up
+        # ── Null TOP (clean render output) ───────────────────────────
+        null_top = panel.create(nullTOP, 'web_render_out')
+        null_top.nodeX = 250
+        null_top.nodeY = 0
+        null_top.inputConnectors[0].connect(webtop)
+
+        # ── Out TOP (exposes as COMP output connector) ───────────────
         out_top = panel.create(outTOP, 'web_page_out')
-        out_top.nodeX = 150
-        out_top.nodeY = -500
-        out_top.inputConnectors[0].connect(webtop)
-        print(f"[WebUI Bootstrap] Created Out TOP inside {panel_name}")
-        
-        # Set panel background to the Out TOP using relative ./ syntax
-        # The path must be relative to inside the panel container
-        panel.par.top = './web_page_out'
-        
-        # Enable the container viewer so the background TOP is actually displayed
-        # This is equivalent to clicking the viewer toggle on the node
+        out_top.nodeX = 450
+        out_top.nodeY = 0
+        out_top.inputConnectors[0].connect(null_top)
+
+        # ── Set panel Background TOP ─────────────────────────────────
+        panel.par.top = './web_render_out'
+
+        # ── Enable viewer so background is visible ───────────────────
         try:
             panel.viewer = True
         except Exception:
             pass
 
-        # Set extension to reference the internal Text DAT
+        # ── Set extension reference ──────────────────────────────────
         panel.par.extension1 = "me.op('panel_ext').module.WebUIPanelExt(me)"
         panel.par.promoteextension1 = True
 
-        # Re-init extensions so panel_ext initialises and runs Setup()
+        # Re-init extensions so panel_ext runs Setup()
         self._reinitExtensions(panel)
         print(f"[WebUI Bootstrap] Created panel COMP: {panel_name}")
 
@@ -763,144 +1140,130 @@ class WebUIBootstrapExt:
         startup.par.start = True
         print("[WebUI Bootstrap] Created execute1 startup DAT.")
 
-    def _createTransitionComp(self, pages):
+    def _createTransitionChain(self, pages):
         """
-        Creates the 'transition' Container COMP.
-        Wires ALL page TOP outputs as TOP inputs.
-        Wires ALL page out_buttons DATs as DAT inputs.
-        The transition COMP owns all button logic internally.
+        Creates N-1 transition COMPs for N pages, auto-wired:
+          transition_0: input 0 ← page[0], input 1 ← page[1], input 2 empty
+          transition_1: input 0 ← page[1], input 1 ← page[2], input 2 empty
+          ...
+        Each transition COMP has its own transition_ext.py for blend control.
         """
         parent_comp = self.ownerComp.parent()
-        trans       = parent_comp.op('transition')
+        project_path = self.ownerComp.par.Projectpath.eval()
 
-        if trans:
-            print("[WebUI Bootstrap] Transition COMP already exists. Skipping.")
+        if len(pages) < 2:
+            print("[WebUI Bootstrap] Only 1 page — no transitions needed.")
             return
 
-        trans = parent_comp.create(containerCOMP, 'transition')
-        trans.nodeX = self.ownerComp.nodeX + 700
-        trans.nodeY = self.ownerComp.nodeY - 300
+        base_x = self.ownerComp.nodeX + 700
+        base_y = self.ownerComp.nodeY - 300
 
-        # Set Layout defaults for the COMP
-        try:
-            trans.par.hmode = 1  # Fill
-            trans.par.vmode = 1  # Fill
-            trans.par.sizefromwindow = True
-        except Exception as e:
-            print(f"[WebUI Bootstrap] Could not set layout parameters on transition COMP: {e}")
+        for i in range(len(pages) - 1):
+            current_page = pages[i]
+            next_page    = pages[i + 1]
+            trans_name   = f'transition_{i}'
 
-        # Inject transition_ext.py
-        project_path = self.ownerComp.par.Projectpath.eval()
-        ext_dat = trans.create(textDAT, 'transition_ext')
-        script_path = os.path.join(project_path, 'td_python', 'transition_ext.py')
-        if os.path.exists(script_path):
-            ext_dat.par.file = script_path
-            ext_dat.par.syncfile = True
-            ext_dat.par.loadonstart = True
-        else:
-            code = self._readScript(project_path, 'transition_ext.py')
-            if code: ext_dat.text = code
+            # Skip if already exists
+            if parent_comp.op(trans_name):
+                print(f"[WebUI Bootstrap] {trans_name} already exists. Skipping.")
+                continue
 
-        trans.par.extension1 = "me.op('transition_ext').module.WebUITransitionExt(me)"
-        trans.par.promoteextension1 = True
+            # Create transition COMP
+            trans = parent_comp.create(containerCOMP, trans_name)
+            trans.nodeX = base_x + (i * 350)
+            trans.nodeY = base_y
 
-        self._reinitExtensions(trans)
-
-        # Wiring is DEFERRED: the extension's _createInputSlots() must run first
-        # to create In TOPs, which creates the input connectors on the COMP.
-        # Delay 30 frames, then wire using trans.inputConnectors[i].connect(panel).
-        trans_path  = trans.path
-        parent_path = parent_comp.path
-        pages_repr  = repr(pages)
-
-        wire_code = (
-            f"_trans = op('{trans_path}')\n"
-            f"_par   = op('{parent_path}')\n"
-            f"_pages = {pages_repr}\n"
-            f"for i, page in enumerate(_pages):\n"
-            f"    panel = _par.op('web_' + page)\n"
-            f"    if not panel: continue\n"
-            f"    try:\n"
-            f"        _trans.inputConnectors[i].connect(panel)\n"
-            f"        print('[Bootstrap] TOP wired: ' + panel.name + ' -> slot ' + str(i))\n"
-            f"    except Exception as e:\n"
-            f"        print('[Bootstrap] TOP wire error (' + page + '): ' + str(e))\n"
-            f"    ob = panel.op('out_buttons')\n"
-            f"    if ob:\n"
-            f"        try:\n"
-            f"            _trans.inputConnectors[i].connect(ob)\n"
-            f"            print('[Bootstrap] DAT wired: ' + panel.name + '/out_buttons -> slot ' + str(i))\n"
-            f"        except Exception as e:\n"
-            f"            print('[Bootstrap] DAT wire error (' + page + '): ' + str(e))\n"
-        )
-        run(wire_code, delayFrames=30, delayRef=trans)
-
-        # Build after wiring is complete
-        build_code = (
-            f"_t = op('{trans_path}')\n"
-            f"if _t and hasattr(_t.ext, 'WebUITransitionExt'): _t.ext.WebUITransitionExt.Build()\n"
-        )
-        run(build_code, delayFrames=90, delayRef=trans)
-
-        trans.viewer = True
-        try: trans.display = True
-        except: pass
-
-        print(f"[WebUI Bootstrap] Transition COMP created ({len(pages)} pages). Wiring deferred 30 frames.")
-
-    def _createButtonMerge(self, pages):
-        """Creates a central DAT Execute script for handling global button presses."""
-        parent_comp = self.ownerComp.parent()
-        
-        # Create a Table DAT to visually display the last button press for the user
-        table_name = 'Last_Button_Press'
-        last_btn_table = parent_comp.op(table_name)
-        if not last_btn_table:
-            last_btn_table = parent_comp.create(tableDAT, table_name)
-            last_btn_table.nodeX = self.ownerComp.nodeX + 700
-            last_btn_table.nodeY = self.ownerComp.nodeY - 550
-            last_btn_table.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
-            print(f"[WebUI Bootstrap] Created Table DAT: {table_name}")
-
-        # Create a DAT Execute DAT watching all out_buttons directly
-        exec_name = 'button_execute'
-        btn_exec = parent_comp.op(exec_name)
-        if not btn_exec:
-            btn_exec = parent_comp.create(datexecuteDAT, exec_name)
-            btn_exec.nodeX = self.ownerComp.nodeX + 700
-            btn_exec.nodeY = self.ownerComp.nodeY - 450
-            
-            code = (
-                "def onTableChange(dat):\n"
-                "    # Fired when any button is pressed across all pages\n"
-                "    if dat.numRows > 1:\n"
-                "        button_id = dat[1, 'button_id'].val\n"
-                "        action = dat[1, 'action'].val\n"
-                "        target_page = dat[1, 'target_page'].val\n"
-                "        page_index = dat[1, 'page_index'].val\n"
-                "        \n"
-                "        # Visually update the global table so the user can see the data\n"
-                "        tbl = parent().op('Last_Button_Press')\n"
-                "        if tbl:\n"
-                "            tbl.clear()\n"
-                "            tbl.appendRow(['button_id', 'action', 'target_page', 'page_index'])\n"
-                "            tbl.appendRow([button_id, action, target_page, page_index])\n"
-                "        \n"
-                "        print(f'GLOBAL BUTTON PRESS -> id:{button_id} target:{target_page} index:{page_index} (from {dat.parent().name})')\n"
-                "        \n"
-                "        # page_index will be '-1' if not found. Check if it's a valid digit (0, 1, 2...)\n"
-                "        if action == 'page' and page_index.isdigit():\n"
-                "            # Route navigation through the transition COMP\n"
-                "            trans = parent().op('transition')\n"
-                "            if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                "                trans.ext.WebUITransitionExt.GoToPage(int(page_index))\n"
-                "    return\n"
-            )
-            btn_exec.text = code
-            
             try:
-                btn_exec.par.dats = 'web_*/out_buttons'
-                btn_exec.par.tablechange = True
-                print(f"[WebUI Bootstrap] Created DAT Execute: {exec_name}")
+                trans.par.hmode = 1
+                trans.par.vmode = 1
+                trans.par.sizefromwindow = True
+            except Exception:
+                pass
+
+            # Inject transition_ext.py
+            ext_dat = trans.create(textDAT, 'transition_ext')
+            script_path = os.path.join(project_path, 'td_python', 'transition_ext.py')
+            if os.path.exists(script_path):
+                ext_dat.par.file = script_path
+                ext_dat.par.syncfile = True
+                ext_dat.par.loadonstart = True
+            else:
+                code = self._readScript(project_path, 'transition_ext.py')
+                if code: ext_dat.text = code
+
+            trans.par.extension1 = "me.op('transition_ext').module.WebUITransitionExt(me)"
+            trans.par.promoteextension1 = True
+            self._reinitExtensions(trans)
+
+            # Deferred wiring: connect page panels to transition inputs
+            trans_path   = trans.path
+            cur_panel    = f'web_{current_page}'
+            nxt_panel    = f'web_{next_page}'
+            wire_code = (
+                f"_t   = op('{trans_path}')\n"
+                f"_cur = op('{parent_comp.path}/{cur_panel}')\n"
+                f"_nxt = op('{parent_comp.path}/{nxt_panel}')\n"
+                f"if _t and _cur and _nxt:\n"
+                f"    try:\n"
+                f"        _t.inputConnectors[0].connect(_cur.outputConnectors[0])\n"
+                f"        _t.inputConnectors[1].connect(_nxt.outputConnectors[0])\n"
+                f"        print('[Bootstrap] {trans_name}: {cur_panel} \u2192 {nxt_panel}')\n"
+                f"    except Exception as e:\n"
+                f"        print('[Bootstrap] {trans_name} wire error: ' + str(e))\n"
+            )
+            run(wire_code, delayFrames=35, delayRef=trans)
+
+            # Pass the full page list for nav context
+            pages_repr = repr(pages)
+            nav_code = (
+                f"_t = op('{trans_path}')\n"
+                f"if _t and hasattr(_t.ext, 'WebUITransitionExt'):\n"
+                f"    _t.ext.WebUITransitionExt.SetNavMap({pages_repr})\n"
+            )
+            run(nav_code, delayFrames=40, delayRef=trans)
+
+            trans.viewer = True
+            try: trans.display = True
+            except: pass
+
+        arrow = ' \u2192 '
+        chain_str = arrow.join(pages)
+        print(f"[WebUI Bootstrap] Created {len(pages)-1} transition(s): {chain_str}")
+
+    # ------------------------------------------------------------------ #
+    #   ANALYTICS COMP
+    # ------------------------------------------------------------------ #
+
+    def _createAnalyticsComp(self, project_path):
+        """Creates the analytics COMP at project1 level for session tracking."""
+        parent_comp = self.ownerComp.parent()
+
+        analytics = parent_comp.op('analytics')
+        if not analytics:
+            analytics = parent_comp.create(containerCOMP, 'analytics')
+            analytics.nodeX = self.ownerComp.nodeX + 700
+            analytics.nodeY = self.ownerComp.nodeY + 200
+            print("[WebUI Bootstrap] Created analytics COMP")
+
+        # Sync analytics_ext.py
+        ext_dat = analytics.op('analytics_ext')
+        if not ext_dat:
+            ext_dat = analytics.create(textDAT, 'analytics_ext')
+            ext_dat.nodeX = 0; ext_dat.nodeY = 0
+
+        script_path = os.path.join(project_path, 'td_python', 'analytics_ext.py')
+        if os.path.exists(script_path):
+            try:
+                ext_dat.par.file = script_path
+                ext_dat.par.syncfile = True
             except Exception as e:
-                print(f"[WebUI Bootstrap] Could not configure DAT Execute: {e}")
+                print(f"[WebUI Bootstrap] analytics_ext sync error: {e}")
+
+        # Set extension
+        try:
+            analytics.par.extension1 = 'analytics_ext WebUIAnalyticsExt'
+            analytics.par.reinitextensions.pulse()
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Analytics extension error: {e}")
+
+        print("[WebUI Bootstrap] Analytics COMP configured.")

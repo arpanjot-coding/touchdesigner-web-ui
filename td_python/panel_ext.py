@@ -36,6 +36,9 @@ class WebUIPanelExt:
         self._schema = None               # Cached schema from the last page load
         self._suppress_callbacks = False  # Guard to prevent loops during bulk updates
         self._web_client_dat = None       # Cached Web Client DAT reference
+        self._cached_page = None          # In-memory JSON cache for debounced writes
+        self._page_dirty = False          # Dirty flag for deferred flush
+        self._page_flush_scheduled = False
         print("[WebUI Panel] Extension initialized.")
         # Auto-setup: deferred by 5 frames so all OPs finish initialising first.
         # This creates/wires the Web Client DAT automatically — no manual steps needed.
@@ -114,8 +117,8 @@ class WebUIPanelExt:
         if not par_exec:
             try:
                 par_exec = self.ownerComp.create(td.parameterexecuteDAT, 'parexec1')
-                par_exec.nodeX = 0
-                par_exec.nodeY = -150
+                par_exec.nodeX = 250
+                par_exec.nodeY = -200
                 print("[WebUI Panel] Setup: parexec1 (Parameter Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create parexec1: {e}")
@@ -155,8 +158,10 @@ class WebUIPanelExt:
                     pass
 
         # ================================================================= #
-        # STEP 4 — button_event_data (Table DAT) & out_buttons (Out DAT)
+        # STEP 4 — button_event_data (Table DAT) for internal debug
         # ================================================================= #
+        # NOTE: Button events are routed via WebSocket (ws_callbacks),
+        # NOT via wired DAT connections. This table is for debug only.
         found_bdat = self.ownerComp.findChildren(type=td.tableDAT, name='button_event_data', depth=1)
         b_dat = found_bdat[0] if found_bdat else None
 
@@ -164,24 +169,20 @@ class WebUIPanelExt:
             try:
                 b_dat = self.ownerComp.create(td.tableDAT, 'button_event_data')
                 b_dat.nodeX = 0
-                b_dat.nodeY = -300
+                b_dat.nodeY = -350
                 b_dat.text = "field_id\taction\tvalue\ttimestamp\nnone\tnone\tnone\t"
                 print("[WebUI Panel] Setup: button_event_data (Table DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create Table DAT: {e}")
 
+        # Remove legacy out_buttons Out DAT if it exists (no longer needed)
         found_bout = self.ownerComp.findChildren(type=td.outDAT, name='out_buttons', depth=1)
-        bout_dat = found_bout[0] if found_bout else None
-
-        if not bout_dat and b_dat:
+        if found_bout:
             try:
-                bout_dat = self.ownerComp.create(td.outDAT, 'out_buttons')
-                bout_dat.nodeX = 150
-                bout_dat.nodeY = -300
-                bout_dat.inputConnectors[0].connect(b_dat)
-                print("[WebUI Panel] Setup: out_buttons (Out DAT) created.")
-            except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Out DAT: {e}")
+                found_bout[0].destroy()
+                print("[WebUI Panel] Setup: Removed legacy out_buttons (Out DAT).")
+            except Exception:
+                pass
 
         # ================================================================= #
         # DONE
@@ -191,8 +192,7 @@ class WebUIPanelExt:
             f"  1. Web Render TOP : {web_top_name}\n"
             f"  2. parexec1       : {par_exec.name if par_exec else 'FAILED'}\n"
             f"  3. Event Table    : {b_dat.name if b_dat else 'FAILED'}\n"
-            f"  4. Out DAT        : {bout_dat.name if bout_dat else 'FAILED'}\n"
-            f"  (Touch is handled centrally at project1 level)"
+            f"  (Button events via WebSocket, touch handled at project1 level)"
         )
         return True
 
@@ -244,33 +244,146 @@ class WebUIPanelExt:
         if web:
             try:
                 web.executeJavaScript(js_code)
+                # Uncomment the line below for verbose debug:
+                # print(f"[WebUI Panel] JS sent to '{web.name}': {js_code[:120]}")
             except Exception as e:
-                print(f"[WebUI Panel] JS exec error: {e}")
+                print(f"[WebUI Panel] JS exec error on '{web.name}': {e}")
         else:
-            print("[WebUI Panel] Warning: Web Render TOP not found.")
+            print(f"[WebUI Panel] ERROR: Web Render TOP not found! "
+                  f"Webrendertop par = '{self.ownerComp.par.Webrendertop.eval()}', "
+                  f"children = {[c.name for c in self.ownerComp.children]}")
+
+    def TestPush(self):
+        """
+        Call from textport to test the entire push chain:
+            op('web_start_page').ext.WebUIPanelExt.TestPush()
+        
+        This sends a visible test string to the web page and prints
+        diagnostic info at every step.
+        """
+        print("=" * 60)
+        print("[WebUI Panel] TEST PUSH — Diagnostics")
+        print("=" * 60)
+
+        # 1. Check Web Render TOP
+        web = self._getWebRenderTop()
+        if not web:
+            print("  ❌ FAIL: Web Render TOP not found!")
+            print(f"     Webrendertop par = '{self.ownerComp.par.Webrendertop.eval()}'")
+            print(f"     Children: {[c.name for c in self.ownerComp.children]}")
+            return
+        print(f"  ✓ Web Render TOP found: '{web.name}' (type: {web.OPType})")
+        print(f"  ✓ URL: {web.par.url.eval()[:100]}")
+        try:
+            print(f"  ✓ Active: {web.par.active.eval()}")
+        except:
+            pass
+
+        # 2. Check schema cache
+        if self._schema:
+            elems = self._schema.get('elements', {})
+            total = sum(len(v) for v in elems.values())
+            print(f"  ✓ Schema cached: {total} elements")
+        else:
+            print("  ⚠ Schema cache is EMPTY (no schema received yet)")
+
+        # 3. Check parexec1
+        pe = self.ownerComp.op('parexec1')
+        if pe:
+            print(f"  ✓ parexec1 found, watching: '{pe.par.op.eval()}'")
+        else:
+            print("  ⚠ parexec1 NOT found — parameter changes won't fire!")
+
+        # 4. Send a test JS call
+        test_js = 'document.title = "TD_TEST_OK"; console.log("TDUI TEST: executeJavaScript works!");'
+        print(f"  → Sending test JS to '{web.name}'...")
+        try:
+            web.executeJavaScript(test_js)
+            print("  ✓ executeJavaScript() call succeeded (no Python exception)")
+        except Exception as e:
+            print(f"  ❌ executeJavaScript() FAILED: {e}")
+            return
+
+        # 5. Try a content push
+        test_content = '{"title_1": "✓ TD PUSH WORKS"}'
+        js = f"if(window.TDUI) {{ window.TDUI.setContent({test_content}); console.log('TDUI: Test content set'); }} else {{ console.error('TDUI not defined!'); }}"
+        print(f"  → Pushing test content...")
+        web.executeJavaScript(js)
+        print("  ✓ Test content sent. Check if the web page now shows '✓ TD PUSH WORKS'")
+        print("=" * 60)
 
     def _readPageJson(self):
-        """Reads and returns the current page's content.json as a dict."""
+        """Reads page content.json, using in-memory cache if available."""
+        if self._cached_page is not None:
+            return self._cached_page
         path = self._getPageJsonPath()
         if not path or not os.path.exists(path):
             return {}
         try:
             with open(path, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+                self._cached_page = data
+                return data
         except Exception as e:
             print(f"[WebUI Panel] Error reading JSON: {e}")
             return {}
 
     def _writePageJson(self, data):
-        """Writes a dict back to the current page's content.json."""
-        path = self._getPageJsonPath()
-        if not path:
-            return
-        try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=4, ensure_ascii=False)
-        except Exception as e:
-            print(f"[WebUI Panel] Error writing JSON: {e}")
+        """Buffers write in memory. Actual disk I/O deferred to _flushPageToDisk()."""
+        self._cached_page = data
+        self._page_dirty = True
+        self._schedulePageFlush()
+
+    def _schedulePageFlush(self):
+        """Schedules a deferred disk write ~500ms from now."""
+        if not self._page_flush_scheduled:
+            self._page_flush_scheduled = True
+            run("args[0]._flushPageToDisk()", self, delayFrames=15, delayRef=self.ownerComp)
+
+    def _flushPageToDisk(self):
+        """Writes cached page JSON to disk. Called by deferred run()."""
+        self._page_flush_scheduled = False
+        if self._page_dirty and self._cached_page is not None:
+            path = self._getPageJsonPath()
+            if path:
+                try:
+                    with open(path, 'w', encoding='utf-8') as f:
+                        json.dump(self._cached_page, f, indent=4, ensure_ascii=False)
+                except Exception as e:
+                    print(f"[WebUI Panel] Flush error: {e}")
+            self._page_dirty = False
+
+    # ------------------------------------------------------------------ #
+    #   PUSH CONTENT: TD parameters → Web Page
+    # ------------------------------------------------------------------ #
+
+    def _pushAllContent(self):
+        """
+        Reads all current values from content.json and pushes them to the
+        web page via executeJavaScript. Called after BuildParametersFromSchema
+        to ensure the web page displays TD's authoritative values.
+        """
+        data = self._readPageJson()
+        
+        # Push content (text/headings/buttons)
+        content = data.get('content', {})
+        if content:
+            payload = json.dumps(content)
+            self._execJS(f"window.TDUI.setContent({payload})")
+
+        # Push positions
+        positions = data.get('positions', {})
+        if positions:
+            payload = json.dumps(positions)
+            self._execJS(f"window.TDUI.setPositions({payload})")
+
+        # Push animations
+        animations = data.get('animations', {})
+        if animations:
+            payload = json.dumps(animations)
+            self._execJS(f"window.TDUI.setAnimations({payload})")
+
+        print("[WebUI Panel] Pushed all content/positions/animations to web page.")
 
     # ------------------------------------------------------------------ #
     #   SCHEMA → CUSTOM PARAMETERS (The core auto-builder)
@@ -297,7 +410,9 @@ class WebUIPanelExt:
         
         try:
             # ---- Destroy old auto-generated pages (keep built-in ones) ---- #
-            auto_page_names = ['Text', 'Content', 'Positions', 'Animations', 'Pagesettings', 'Buttons']
+            auto_page_names = ['Text', 'Page Content', 'Content', 'Positions',
+                               'Element Position', 'Animations', 'Page Animations',
+                               'Pagesettings', 'Page Settings', 'Buttons']
             for page_name in auto_page_names:
                 try:
                     existing = self.ownerComp.customPages
@@ -307,49 +422,70 @@ class WebUIPanelExt:
                 except Exception:
                     pass
 
-            # ====================== TEXT PAGE ========================= #
-            text_page = self.ownerComp.appendCustomPage('Text')
+            # ====================== PAGE CONTENT ======================== #
+            text_page = self.ownerComp.appendCustomPage('Page Content')
             elements = schema_dict.get('elements', {})
             content_data = data.get('content', {})
             pos_data = data.get('positions', {})
             
-            # Collect all element IDs across all type groups
+            # Collect all element IDs, grouped by type for section headers
             all_ids = []
-            for type_group in ['headers', 'bodies', 'buttons', 'media']:
-                ids = elements.get(type_group, [])
-                all_ids.extend(ids)
+            type_groups = [
+                ('headers', 'Headings'),
+                ('bodies',  'Body Text'),
+                ('buttons', 'Buttons'),
+                ('media',   'Media'),
+            ]
             
-            for elem_id in all_ids:
-                # Create a String parameter for each element
-                par = text_page.appendStr(
-                    self._sanitizeParName(elem_id),
-                    label=self._formatLabel(elem_id)
-                )
-                # Pre-fill with the value from content.json if it exists
-                default_val = content_data.get(elem_id, '')
-                if len(par) > 0:
-                    par[0].default = str(default_val)
-                    par[0].val = str(default_val)
-                    
+            first_in_page = True
+            _used_names = set()  # Fix 11: collision detection
+            for type_key, section_label in type_groups:
+                ids = elements.get(type_key, [])
+                if not ids:
+                    continue
+                for i, elem_id in enumerate(ids):
+                    base_name = self._sanitizeParName(elem_id)
+                    final_name = base_name
+                    counter = 2
+                    while final_name in _used_names:
+                        final_name = base_name + str(counter)
+                        if final_name[-1].isdigit():
+                            final_name += 'val'
+                        counter += 1
+                    _used_names.add(final_name)
+                    par = text_page.appendStr(
+                        final_name,
+                        label=self._formatLabel(elem_id)
+                    )
+                    default_val = content_data.get(elem_id, '')
+                    if len(par) > 0:
+                        par[0].default = str(default_val)
+                        par[0].val = str(default_val)
+                        # Add a section divider at the start of each type group
+                        if i == 0 and not first_in_page:
+                            par[0].startSection = True
+                    first_in_page = False
+                all_ids.extend(ids)
+
+            # =================== ELEMENT POSITION ======================= #
             if all_ids:
-                # Add a dropdown menu to select the target element for positioning
-                par_target = text_page.appendMenu(
+                pos_page = self.ownerComp.appendCustomPage('Element Position')
+
+                par_target = pos_page.appendMenu(
                     'Targetelement',
-                    label='Target Element (Pos)'
+                    label='Target Element'
                 )
                 if len(par_target) > 0:
                     par_target[0].menuNames = all_ids
                     par_target[0].menuLabels = [self._formatLabel(eid) for eid in all_ids]
                     par_target[0].default = all_ids[0]
                     par_target[0].val = all_ids[0]
-                    par_target[0].startSection = True  # Creates a visual divider line
 
-                # Add separate Float parameters to bring back the sliders ("levers")
                 first_pos = pos_data.get(all_ids[0], {'x': 0, 'y': 0})
                 
-                par_x = text_page.appendFloat(
+                par_x = pos_page.appendFloat(
                     'Elementposx',
-                    label="X Coordinate"
+                    label='Position X'
                 )
                 if len(par_x) > 0:
                     par_x[0].default = float(first_pos.get('x', 0))
@@ -359,9 +495,9 @@ class WebUIPanelExt:
                     par_x[0].clampMin = False
                     par_x[0].clampMax = False
                     
-                par_y = text_page.appendFloat(
+                par_y = pos_page.appendFloat(
                     'Elementposy',
-                    label="Y Coordinate"
+                    label='Position Y'
                 )
                 if len(par_y) > 0:
                     par_y[0].default = float(first_pos.get('y', 0))
@@ -371,8 +507,8 @@ class WebUIPanelExt:
                     par_y[0].clampMin = False
                     par_y[0].clampMax = False
 
-            # ==================== ANIMATIONS PAGE ======================== #
-            animations_page = self.ownerComp.appendCustomPage('Animations')
+            # ==================== PAGE ANIMATIONS ======================= #
+            animations_page = self.ownerComp.appendCustomPage('Page Animations')
             anim_data = data.get('animations', {})
             
             for anim_key, anim_val in anim_data.items():
@@ -384,18 +520,18 @@ class WebUIPanelExt:
                     par[0].default = str(anim_val)
                     par[0].val = str(anim_val)
 
-            # ================= PAGE SETTINGS PAGE ======================== #
-            settings_page = self.ownerComp.appendCustomPage('Pagesettings')
+            # =================== PAGE SETTINGS ========================== #
+            settings_page = self.ownerComp.appendCustomPage('Page Settings')
             
             # Background type override (per-page)
             bg_types = ['inherit', 'solid', 'gradient', 'animated-gradient', 'image', 'video', 'particles']
             par_bg = settings_page.appendMenu(
                 'Pagebgtype',
-                label='Background Type'
+                label='Background Override'
             )
             if len(par_bg) > 0:
                 par_bg[0].menuNames = bg_types
-                par_bg[0].menuLabels = [t.title() for t in bg_types]
+                par_bg[0].menuLabels = [t.replace('-', ' ').title() for t in bg_types]
                 par_bg[0].default = 'inherit'
                 par_bg[0].val = 'inherit'
 
@@ -408,6 +544,12 @@ class WebUIPanelExt:
 
         finally:
             self._suppress_callbacks = False
+
+        # ── Push ALL values to the web page after a short delay ──
+        # The web page may have loaded content.json on its own, but this
+        # ensures TD's values (which may have been edited) are authoritative.
+        run("args[0]._pushAllContent()", self, delayFrames=10,
+            delayRef=self.ownerComp)
 
     def _sanitizeParName(self, name):
         """
@@ -489,6 +631,8 @@ class WebUIPanelExt:
         new_value = par.eval()
         page = par.page.name.lower() if par.page else ''
 
+        print(f"[WebUI Panel] onParValueChange: page='{page}' par='{par_name}' val='{str(new_value)[:60]}'")
+
         # ----- SELECTPAGE change → reload web page and refresh schema ----- #
         # When the user changes which page is loaded, auto-navigate the Web Render
         # TOP to the new page's index.html and request a fresh schema.
@@ -507,8 +651,20 @@ class WebUIPanelExt:
                         print(f"[WebUI Panel] Could not set Web Render TOP URL: {e}")
             return
 
-        # ----- TEXT parameters → setContent() and setPositions() ----- #
-        if page == 'text':
+        # ----- CONTENT parameters → setContent() ----- #
+        if page in ('text', 'page content'):
+            # This is a content/text parameter
+            json_key = self._parNameToJsonKey(par_name)
+            payload = json.dumps({json_key: new_value})
+            self._execJS(f"window.TDUI.setContent({payload})")
+            
+            # Persist to disk
+            data = self._readPageJson()
+            data.setdefault('content', {})[json_key] = new_value
+            self._writePageJson(data)
+
+        # ----- POSITION parameters → setPositions() ----- #
+        elif page in ('element position',) or par_name in ('Targetelement', 'Elementposx', 'Elementposy'):
             if par_name == 'Targetelement':
                 # User changed the dropdown selection. Load its coordinates into the slider.
                 data = self._readPageJson()
@@ -546,19 +702,9 @@ class WebUIPanelExt:
                 data = self._readPageJson()
                 data.setdefault('positions', {})[elem_id] = pos
                 self._writePageJson(data)
-            else:
-                # This is a content/text parameter
-                json_key = self._parNameToJsonKey(par_name)
-                payload = json.dumps({json_key: new_value})
-                self._execJS(f"window.TDUI.setContent({payload})")
-                
-                # Persist to disk
-                data = self._readPageJson()
-                data.setdefault('content', {})[json_key] = new_value
-                self._writePageJson(data)
 
         # ----- ANIMATION parameters → setAnimations() ----- #
-        elif page == 'animations':
+        elif page in ('animations', 'page animations'):
             json_key = self._parNameToJsonKey(par_name)
             payload = json.dumps({json_key: new_value})
             self._execJS(f"window.TDUI.setAnimations({payload})")
@@ -569,14 +715,20 @@ class WebUIPanelExt:
             self._writePageJson(data)
 
         # ----- PAGE SETTINGS parameters ----- #
-        elif page == 'pagesettings':
-            if par_name == 'Pagebgtype' and new_value != 'inherit':
-                bg_config = json.dumps({'type': new_value, 'config': {}})
-                self._execJS(f"window.TDBackgrounds.init(null, {bg_config})")
-                
-                data = self._readPageJson()
-                data['background'] = {'type': new_value, 'config': {}}
-                self._writePageJson(data)
+        elif page in ('pagesettings', 'page settings'):
+            if par_name == 'Pagebgtype':
+                if new_value == 'inherit':
+                    # Remove page-level override, reinit from master
+                    data = self._readPageJson()
+                    data.pop('background', None)
+                    self._writePageJson(data)
+                    self._execJS("window.TDBackgrounds.init(null, null)")
+                else:
+                    bg_config = json.dumps({'type': new_value, 'config': {}})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_config})")
+                    data = self._readPageJson()
+                    data['background'] = {'type': new_value, 'config': {}}
+                    self._writePageJson(data)
 
 
 

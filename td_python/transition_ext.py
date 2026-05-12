@@ -1,71 +1,92 @@
 """
-TouchDesigner Web UI - Transition Extension
-===========================================
-Simple crossfade/slide transition between N page TOPs.
+TouchDesigner Web UI - Transition Extension (Ping-Pong)
+=======================================================
+3-input transition engine:
 
-INPUT SLOTS (created immediately on load — visible as connectors on the COMP):
-  TOP 0..4  → page frames (connect your pages here)
-  DAT 0..4  → button data from each page's out_buttons DAT
-  TOP 5     → custom external transition (optional)
+  Input 0 (TOP) = in_current     → page being shown NOW
+  Input 1 (TOP) = in_next        → page transitioning TO
+  Input 2 (TOP) = in_usercustom  → optional external custom transition
 
-OUTPUT:
-  out1 → composited transition result
+When GoToPage("page_one") is called:
+  1. Rewire Input 1 ← web_page_one (panel COMP output)
+  2. Blend from in_current → in_next
+  3. When done: rewire Input 0 ← web_page_one, reset blend
+
+NAVIGATION ACTIONS (from HTML data-td-action):
+  page:<name>  → go to specific page
+  next         → next page in order
+  back / prev  → previous page
+  home / start → first page
+  reset        → reload current
+  pulse        → non-nav (forwarded to panel)
+
+TOUCH INPUT:
+  Mouse/keyboard does NOT flow through this COMP.
+  The touch_exec at project1 level calls GetActiveWebTop()
+  which returns the Web Render TOP inside the active panel.
+  Input goes DIRECTLY to the CEF browser instance.
 """
 
-
-MAX_SLOTS = 5  # Number of TOP + DAT input slots pre-created
+import time
 
 
 class WebUITransitionExt:
 
     def __init__(self, ownerComp):
-        self.comp          = ownerComp
-        self._from_page    = 0
-        self._to_page      = 0
+        self.comp = ownerComp
+
+        self._active_page   = ''
+        self._target_page   = ''
         self._transitioning = False
-        print("[Transition] Initializing...")
+        self._nav_map       = {}
+        self._page_order    = []
 
-        # Create input slots IMMEDIATELY so connectors are visible on the COMP
-        self._createInputSlots()
+        # Idle timeout state
+        self._last_activity    = time.time()
+        self._idle_warned      = False
+        self._idle_check_active = False
+        self._session_active   = False
 
-        # Deferred: custom pars + full network build
+        self.NAV_ACTIONS = ('page', 'next', 'back', 'prev', 'previous',
+                           'home', 'start', 'reset')
+
+        print("[Transition] Initializing (3-input ping-pong)...")
+        self._createInputOutputSlots()
+
         run("args[0]._ensureCustomPars()", self, delayFrames=5,  delayRef=ownerComp)
         run("args[0]._SetupParExec()",     self, delayFrames=8,  delayRef=ownerComp)
         run("args[0].Build()",             self, delayFrames=15, delayRef=ownerComp)
+        # Start idle check loop after everything is built
+        run("args[0]._startIdleCheckLoop()", self, delayFrames=20, delayRef=ownerComp)
 
     # ------------------------------------------------------------------ #
-    #  SLOT CREATION — runs synchronously on init
+    #  INPUT / OUTPUT SLOTS — created on init
     # ------------------------------------------------------------------ #
 
-    def _createInputSlots(self):
-        """
-        Pre-creates In TOPs and In DATs so the COMP shows input connectors
-        immediately, without needing to pulse Build first.
-        """
+    def _createInputOutputSlots(self):
+        """Creates exactly 3 In TOPs (current, next, custom) and 1 Out TOP."""
         comp = self.comp
-        for i in range(MAX_SLOTS):
-            # TOP input slot — TD assigns input index automatically by creation order
-            name = f'in{i+1}'
-            if not comp.op(name):
-                t = comp.create(inTOP, name)
-                t.nodeX = -800
-                t.nodeY = -i * 100  # Y: 0 to -400
 
-            # DAT input slot — same: TD assigns order automatically
-            name = f'in_dat{i+1}'
-            if not comp.op(name):
-                d = comp.create(inDAT, name)
-                d.nodeX = -650
-                d.nodeY = -500 - (i * 100)  # Y: -500 to -900
+        # DESTROY old In TOPs first — TD orders inputConnectors[]
+        # ALPHABETICALLY by In TOP name.  We must ensure:
+        #   in_current < in_next < in_usercustom  (c < n < u)
+        for name in ('in_current', 'in_next', 'in_custom', 'in_usercustom'):
+            old = comp.op(name)
+            if old:
+                old.destroy()
 
-        # Custom effect slot (after all page slots)
-        if not comp.op('in_custom'):
-            c = comp.create(inTOP, 'in_custom')
-            c.nodeX = -800
-            c.nodeY = -1000  # Y: -1000 (lowest, so it appears at the bottom of the COMP)
-            c.comment = "Optional: plug your own custom transition TOP here"
+        # Recreate — alphabetical order determines connector index:
+        #   inputConnectors[0] = in_current     (top)    ← current page
+        #   inputConnectors[1] = in_next        (middle) ← next page
+        #   inputConnectors[2] = in_usercustom  (bottom) ← empty (user custom)
+        for name, y in [('in_current', 200), ('in_next', 0), ('in_usercustom', -200)]:
+            t = comp.create(inTOP, name)
+            t.nodeX = -550; t.nodeY = y
 
-        print(f"[Transition] Created {MAX_SLOTS} TOP + {MAX_SLOTS} DAT input slots.")
+        # Out TOP
+        if not comp.op('out1'):
+            o = comp.create(outTOP, 'out1')
+            o.nodeX = 800; o.nodeY = 0
 
     # ------------------------------------------------------------------ #
     #  CUSTOM PARAMETERS
@@ -79,7 +100,7 @@ class WebUITransitionExt:
 
         tt = setup.appendMenu('Transitiontype', label='Transition Type')[0]
         tt.menuNames  = ['fade', 'slideleft', 'slideright', 'custom']
-        tt.menuLabels = ['Fade', 'Slide Left', 'Slide Right', 'Custom (external)']
+        tt.menuLabels = ['Fade', 'Slide Left', 'Slide Right', 'Custom']
         tt.val = 'fade'
 
         dur = setup.appendFloat('Duration', label='Duration')[0]
@@ -90,27 +111,38 @@ class WebUITransitionExt:
         ea.menuLabels = ['Linear', 'Ease-In', 'Ease-Out', 'Ease-In-Out']
         ea.val = 'linear'
 
-        setup.appendStr('Pageorder', label='Page Order')[0].val = ''
         setup.appendPulse('Build', label='Rebuild Network')
 
-        cur = setup.appendInt('Currentpage', label='Current Page')[0]
-        cur.readOnly = True; cur.val = 0
+        ap = setup.appendStr('Activepage', label='Active Page')[0]
+        ap.readOnly = True; ap.val = ''
 
         st = setup.appendStr('Status', label='Status')[0]
         st.readOnly = True; st.val = 'Initializing...'
 
-        self.comp.appendCustomPage('Pages')
-
         dbg = self.comp.appendCustomPage('Debug')
-        dbg.appendInt('Forcepage', label='Force To Page')[0].val = 0
-        dbg.appendPulse('Forceswitch', label='Force Switch (instant)')
+        dbg.appendStr('Forcepage', label='Force To Page')[0].val = ''
+        dbg.appendPulse('Forceswitch', label='Force Switch')
+
+        # ── Operations page ──
+        ops = self.comp.appendCustomPage('Operations')
+
+        idle = ops.appendFloat('Idletimeout', label='Idle Timeout (sec)')[0]
+        idle.val = 60; idle.min = 0; idle.max = 600; idle.default = 60
+
+        warn = ops.appendFloat('Idlewarning', label='Warning Duration (sec)')[0]
+        warn.val = 10; warn.min = 0; warn.max = 60; warn.default = 10
+
+        wt = ops.appendStr('Idlewarningtext', label='Warning Message')[0]
+        wt.val = 'Touch the screen to continue...'
+
+        ops.appendPulse('Resetidle', label='Reset Idle Timer')
 
     def _SetupParExec(self):
         par_exec = self.comp.op('par_exec')
         if not par_exec:
             try:
                 par_exec = self.comp.create(parameterexecuteDAT, 'par_exec')
-                par_exec.nodeX = 400; par_exec.nodeY = 200
+                par_exec.nodeX = 400; par_exec.nodeY = 300
             except Exception as e:
                 print(f"[Transition] par_exec error: {e}"); return
 
@@ -122,10 +154,9 @@ class WebUITransitionExt:
         )
         if 'WebUITransitionExt' not in (par_exec.text or ''):
             par_exec.text = code
-
-        try: par_exec.par.op   = self.comp.path
+        try: par_exec.par.op = self.comp.path
         except: pass
-        try: par_exec.par.pars = 'Build Forceswitch'
+        try: par_exec.par.pars = 'Build Forceswitch Resetidle'
         except: pass
         try: par_exec.par.pulse = True
         except AttributeError: pass
@@ -139,84 +170,145 @@ class WebUITransitionExt:
     # ------------------------------------------------------------------ #
 
     def Build(self):
+        """Builds the internal blend network."""
         self._updateStatus("Building...")
         try:
-            self._buildNetwork()
-            self._rebuildPagePars()
-            self._updateStatus(f"Ready. Page {self._from_page}")
-            print("[Transition] Build complete.")
+            self._buildBlendNetwork()
+            self._updateStatus(f"Ready. Page: {self._active_page or '(none)'}")
+            print("[Transition] Blend network built.")
         except Exception as e:
             self._updateStatus(f"Build error: {e}")
             import traceback; traceback.print_exc()
 
-    def GoToPage(self, logical_index):
+    def SetNavMap(self, page_list):
+        """Called by bootstrap. Registers pages and wires the initial page."""
+        self._page_order = list(page_list)
+        self._nav_map = {name: f'web_{name}' for name in page_list}
+
+        # Write nav_map Table DAT
+        nav_dat = self.comp.op('nav_map')
+        if nav_dat:
+            nav_dat.clear()
+            nav_dat.appendRow(['page_name', 'panel_name', 'page_index'])
+            for i, name in enumerate(page_list):
+                nav_dat.appendRow([name, f'web_{name}', i])
+
+        print(f"[Transition] Nav map: {page_list}")
+
+        # Set initial state (inputs are pre-wired by bootstrap)
+        if page_list:
+            first = page_list[0]
+            self._active_page = first
+            self._applyBlend(0.0)
+            self._updateActivePage()
+            self._updateStatus(f"Ready. Page: {first}")
+
+    def GoToPage(self, page_name):
+        """Navigate to a page by name."""
         if self._transitioning:
+            print(f"[Transition] Busy — ignoring GoToPage('{page_name}').")
             return
-        phys = self._logicalToPhysical(logical_index)
-        if phys < 0 or phys == self._from_page:
+        if page_name == self._active_page:
             return
-        self._startTransition(phys)
+        if page_name not in self._nav_map:
+            print(f"[Transition] Unknown page '{page_name}'. "
+                  f"Available: {list(self._nav_map.keys())}")
+            return
+        self._startTransition(page_name)
+
+    def NextPage(self):
+        if not self._page_order or not self._active_page:
+            return
+        try:
+            idx = self._page_order.index(self._active_page)
+            if idx + 1 < len(self._page_order):
+                self.GoToPage(self._page_order[idx + 1])
+        except ValueError:
+            pass
+
+    def PrevPage(self):
+        if not self._page_order or not self._active_page:
+            return
+        try:
+            idx = self._page_order.index(self._active_page)
+            if idx - 1 >= 0:
+                self.GoToPage(self._page_order[idx - 1])
+        except ValueError:
+            pass
+
+    def GetActiveWebTop(self):
+        """Returns the Web Render TOP for mouse/keyboard routing.
+        During transitions → returns INCOMING page (what user will land on).
+        At idle → returns current page."""
+        page = self._target_page if self._transitioning else self._active_page
+        if not page:
+            return None
+        panel = self.comp.parent().op(f'web_{page}')
+        if panel:
+            wt_name = 'web_page_path'
+            if hasattr(panel.par, 'Webrendertop'):
+                wt_name = panel.par.Webrendertop.eval() or 'web_page_path'
+            return panel.op(wt_name)
+        return None
+
+    def GetActivePageName(self):
+        return self._active_page
 
     def ForcePage(self):
         try:
-            page = int(self.comp.par.Forcepage.eval())
-            phys = self._logicalToPhysical(page)
-            if phys < 0: phys = page
-            self._snapToPage(phys)
+            page = self.comp.par.Forcepage.eval().strip()
+            if page and page in self._nav_map:
+                self._wirePanel(0, page)
+                self._wirePanel(1, page)
+                self._active_page = page
+                self._applyBlend(0.0)
+                self._updateActivePage()
+                self._updateStatus(f"Forced to: {page}")
         except Exception as e:
             print(f"[Transition] ForcePage error: {e}")
 
-    def OnButtonData(self, dat):
-        """Legacy: called from the internal button_execute DAT watching merged DAT inputs."""
-        try:
-            if dat.numRows < 2 or dat.getCell(0, 'action') is None:
-                return
-            action  = dat[1, 'action'].val
-            idx_str = dat[1, 'page_index'].val if dat.getCell(1, 'page_index') else '-1'
-            if action == 'page' and idx_str.isdigit():
-                self.GoToPage(int(idx_str))
-        except Exception as e:
-            print(f"[Transition] OnButtonData error: {e}")
-
     def OnButtonEvent(self, payload, source_page_id=''):
-        """
-        Called directly from ws_callbacks when a button: message arrives
-        via WebSocket. This is the primary button handler.
-
-        payload format: "button:<button_id>:<action>[:<target_page>]"
-        """
+        """Handles button events. Nav actions handled here;
+        non-nav actions forwarded back to the source panel."""
         parts = payload.split(':')
         button_id   = parts[1] if len(parts) > 1 else 'unknown'
         action      = parts[2] if len(parts) > 2 else 'pulse'
         target_page = parts[3] if len(parts) > 3 and action == 'page' else ''
 
-        # Resolve page_index for backward compatibility with legacy OnButtonData
-        page_index = -1
-        if action == 'page' and target_page:
-            panels = sorted([
-                c for c in self.comp.parent().findChildren(type=containerCOMP, depth=1)
-                if c.name.startswith('web_') and c.name != 'web_UI'
-            ], key=lambda c: c.name)
-            page_names = [c.name.replace('web_', '') for c in panels]
-            if target_page in page_names:
-                page_index = page_names.index(target_page)
-
-        # Write to the transition COMP's own button event table
-        # Columns match the legacy format so button_execute DAT still works
+        # Debug table
         b_dat = self.comp.op('last_button_press')
         if b_dat:
             b_dat.clear()
-            b_dat.appendRow(['button_id', 'action', 'target_page', 'page_index'])
-            b_dat.appendRow([button_id, action, target_page, page_index])
+            b_dat.appendRow(['button_id', 'action', 'target_page', 'source'])
+            b_dat.appendRow([button_id, action, target_page, source_page_id])
 
-        print(f'[Transition] Button: id={button_id} action={action} '
-              f'target={target_page} from={source_page_id}')
+        # ── Navigation → handle ──
+        if action in self.NAV_ACTIONS:
+            print(f'[Transition] Nav: {button_id} → {action} {target_page}')
+            if action == 'page' and target_page:
+                self.GoToPage(target_page)
+            elif action == 'next':
+                self.NextPage()
+            elif action in ('back', 'prev', 'previous'):
+                self.PrevPage()
+            elif action in ('home', 'start'):
+                if self._page_order:
+                    self.GoToPage(self._page_order[0])
+            elif action == 'reset':
+                self._wirePanel(0, self._active_page)
+                self._applyBlend(0.0)
 
-        # Trigger page navigation if it's a page-switch button
-        if action == 'page' and page_index >= 0:
-            self.GoToPage(page_index)
-        elif action == 'page' and target_page:
-            print(f'[Transition] Warning: target page "{target_page}" not found.')
+        # Track button press in analytics
+        analytics = self._getAnalytics()
+        if analytics:
+            analytics.TrackButtonPress(
+                source_page_id, button_id, action
+            )
+        # ── Non-nav → forward to panel ──
+        else:
+            panel = self.comp.parent().op(f'web_{source_page_id}')
+            if panel and hasattr(panel.ext, 'WebUIPanelExt'):
+                panel.ext.WebUIPanelExt.OnCefQuery(payload)
 
     def OnTimer(self, channel, sampleIndex, val, prev):
         if channel.name == 'fraction':
@@ -225,19 +317,48 @@ class WebUITransitionExt:
             self._finishTransition()
 
     # ------------------------------------------------------------------ #
+    #  DYNAMIC WIRING — connects panel COMPs to our 3 inputs
+    # ------------------------------------------------------------------ #
+
+    def _wirePanel(self, input_index, page_name):
+        """Wires a panel COMP's output to one of our input connectors.
+        input_index: 0 = in_current, 1 = in_next, 2 = in_usercustom"""
+        panel = self.comp.parent().op(f'web_{page_name}')
+        if not panel:
+            print(f"[Transition] Wire: panel 'web_{page_name}' not found.")
+            return
+
+        try:
+            conn = self.comp.inputConnectors[input_index]
+            conn.disconnect()
+            conn.connect(panel.outputConnectors[0])
+            print(f"[Transition] Wire: Input {input_index} ← {panel.name}")
+        except Exception as e:
+            print(f"[Transition] Wire error (input {input_index}, {page_name}): {e}")
+
+    # ------------------------------------------------------------------ #
     #  STATE MACHINE
     # ------------------------------------------------------------------ #
 
-    def _startTransition(self, to_page):
+    def _startTransition(self, target_page):
         self._transitioning = True
-        self._to_page = to_page
-        self._updateStatus(f"{self._from_page} → {to_page}")
+        self._target_page   = target_page
+        self._updateStatus(f"{self._active_page} → {target_page}")
 
-        sw_b = self.comp.op('switch_b')
-        if sw_b: sw_b.par.index = to_page
+        # Track page change in analytics
+        analytics = self._getAnalytics()
+        if analytics:
+            analytics.TrackPageEnter(target_page)
+
+        # Activate incoming panel
+        self._setPanelActive(target_page, True)
+
+        # Rewire Input 1 ← incoming panel
+        self._wirePanel(1, target_page)
 
         self._updateEffectSwitch()
 
+        # Start timer
         timer = self.comp.op('timer1')
         if timer:
             dur = self.comp.par.Duration.eval() if hasattr(self.comp.par, 'Duration') else 0.4
@@ -245,29 +366,41 @@ class WebUITransitionExt:
             timer.par.initialize.pulse()
             timer.par.start.pulse()
 
-        try: self.comp.par.Currentpage = to_page
-        except: pass
-
     def _finishTransition(self):
         self._applyBlend(1.0)
-        sw_a = self.comp.op('switch_a')
-        if sw_a: sw_a.par.index = self._to_page
-        self._from_page    = self._to_page
-        self._transitioning = False
-        self._updateStatus(f"Idle. Page {self._from_page}")
-        run("args[0]._applyBlend(0.0)", self, delayFrames=2, delayRef=self.comp)
+        old_page = self._active_page
 
-    def _snapToPage(self, phys):
-        for name in ('switch_a', 'switch_b'):
-            sw = self.comp.op(name)
-            if sw: sw.par.index = phys
-        self._from_page    = phys
-        self._to_page      = phys
-        self._transitioning = False
+        # Rewire Input 0 ← new page (now current)
+        self._wirePanel(0, self._target_page)
         self._applyBlend(0.0)
-        try: self.comp.par.Currentpage = phys
+
+        self._active_page   = self._target_page
+        self._target_page   = ''
+        self._transitioning = False
+
+        # Deactivate old panel
+        if old_page and old_page != self._active_page:
+            run("args[0]._setPanelActive(args[1], False)",
+                self, old_page, delayFrames=3, delayRef=self.comp)
+
+        self._updateActivePage()
+        self._updateStatus(f"Idle. Page: {self._active_page}")
+
+    # ------------------------------------------------------------------ #
+    #  PANEL ACTIVE TOGGLING
+    # ------------------------------------------------------------------ #
+
+    def _setPanelActive(self, page_name, active):
+        panel = self.comp.parent().op(f'web_{page_name}')
+        if panel and hasattr(panel.par, 'Active'):
+            try: panel.par.Active = active
+            except: pass
+
+    def _updateActivePage(self):
+        try:
+            if hasattr(self.comp.par, 'Activepage'):
+                self.comp.par.Activepage = self._active_page
         except: pass
-        self._updateStatus(f"Snapped to page {phys}.")
 
     # ------------------------------------------------------------------ #
     #  BLEND
@@ -277,20 +410,25 @@ class WebUITransitionExt:
         t = self._ease(max(0.0, min(1.0, raw_t)))
 
         cross = self.comp.op('cross1')
-        if cross: cross.par.crossfade = t
+        if cross:
+            cross.par.cross = t
 
         ta = self.comp.op('transform_a')
         tb = self.comp.op('transform_b')
+        in_cur = self.comp.op('in_current')
         if ta and tb:
-            in1 = self.comp.op('in1')
-            w   = float(in1.width) if (in1 and in1.width) else 1920.0
-            tt  = self._getType()
+            w = 1920.0
+            if in_cur:
+                try: w = float(in_cur.width) if in_cur.width else 1920.0
+                except: w = 1920.0
+
+            tt = self._getType()
             if tt == 'slideleft':
                 ta.par.tx = -w * t;       tb.par.tx =  w * (1.0 - t)
             elif tt == 'slideright':
                 ta.par.tx =  w * t;       tb.par.tx = -w * (1.0 - t)
             else:
-                ta.par.tx = 0.0;          tb.par.tx = 0.0
+                ta.par.tx = 0; tb.par.tx = 0
 
     def _updateEffectSwitch(self):
         se  = self.comp.op('switch_effect')
@@ -310,144 +448,60 @@ class WebUITransitionExt:
         except: return 'fade'
 
     # ------------------------------------------------------------------ #
-    #  PAGE ORDER / VISIBILITY
+    #  RESOLUTION HELPER
     # ------------------------------------------------------------------ #
 
-    def _countConnected(self):
-        """Count connected TOP input slots (excluding in_custom)."""
-        count = 0
-        for i in range(MAX_SLOTS):
-            slot = self.comp.op(f'in{i+1}')
-            if slot and slot.inputs:
-                count += 1
-        return max(count, 1)
-
-    def _logicalToPhysical(self, idx):
-        order   = self._getOrder()
-        enabled = {i: self._isEnabled(i) for i in range(self._countConnected())}
-        active  = [p for p in order if enabled.get(p, True)]
-        if idx < 0 or idx >= len(active): return -1
-        return active[idx]
-
-    def _getOrder(self):
-        n = self._countConnected()
+    def _setUseInputRes(self, top):
+        """Force a TOP to use input resolution (not default 256×256).
+        Tries multiple approaches for TD version compatibility.
+        IMPORTANT: Call this AFTER connecting inputs to the TOP,
+        otherwise there's no input to inherit from."""
+        # Try index 0 first — "Use Input" in most TD versions
         try:
-            s = self.comp.par.Pageorder.eval().strip()
-            if s:
-                parsed  = [int(x) for x in s.split() if x.isdigit()]
-                missing = [i for i in range(n) if i not in parsed]
-                return parsed + missing
-        except: pass
-        return list(range(n))
-
-    def _isEnabled(self, i):
-        try: return bool(self.comp.par[f'Page{i}enabled'].eval())
-        except: return True
-
-    def _rebuildPagePars(self):
-        n = self._countConnected()
-        for page in list(self.comp.customPages):
-            if page.name == 'Pages': page.destroy()
-        pp = self.comp.appendCustomPage('Pages')
-        for i in range(n):
-            lbl = pp.appendStr(f'Page{i}label', label=f'Page {i} Label')[0]
-            # Try to get the label from the connected panel's name
-            slot = self.comp.op(f'in{i+1}')
-            connected_name = ''
-            if slot and slot.inputs:
-                try: connected_name = slot.inputs[0].name
-                except: pass
-            lbl.val = connected_name or f'Page {i}'
-            pp.appendToggle(f'Page{i}enabled', label=f'Page {i} Enabled')[0].val = True
+            top.par.outputresolution = 0
+            return
+        except:
+            pass
+        # Try string menu name (works in some TD builds)
+        try:
+            top.par.outputresolution = 'useinput'
+            return
+        except:
+            pass
+        # Fallback: set explicit resolution matching web render output
+        try:
+            # Try to read from our input In TOPs
+            in_cur = self.comp.op('in_current')
+            if in_cur and in_cur.width > 0 and in_cur.height > 0:
+                top.par.resolutionw = in_cur.width
+                top.par.resolutionh = in_cur.height
+            else:
+                top.par.resolutionw = 1920
+                top.par.resolutionh = 1080
+        except:
+            pass
 
     # ------------------------------------------------------------------ #
     #  NETWORK BUILDER
     # ------------------------------------------------------------------ #
 
-    def _buildNetwork(self):
+    def _buildBlendNetwork(self):
         comp = self.comp
-        n    = self._countConnected()
+        in_cur = comp.op('in_current')
+        in_nxt = comp.op('in_next')
+        in_cus = comp.op('in_usercustom')
 
-        # ── Button In DATs ────────────────────────────────────────────
-        # (In DATs already exist from _createInputSlots — just use them)
+        # ── Timer ──
+        timer = comp.op('timer1') or comp.create(timerCHOP, 'timer1')
+        timer.nodeX = -350; timer.nodeY = -450
+        timer.par.outfraction = True; timer.par.outdone = True
 
-        # ── Merge DAT: combines all connected button DAT inputs ───────
-        merge = comp.op('button_merge')
-        if not merge:
-            merge = comp.create(mergeDAT, 'button_merge')
-            merge.nodeX = -450; merge.nodeY = -900
-        # Always rewire so it picks up newly connected DATs
-        merge.inputConnectors[0].disconnect()
-        connected_dats = []
-        for i in range(MAX_SLOTS):
-            d = comp.op(f'in_dat{i+1}')
-            if d and d.inputs:
-                connected_dats.append(d)
-        for j, d in enumerate(connected_dats):
-            try: merge.inputConnectors[j].connect(d)
-            except: pass
-
-        # ── Last Button Press table (internal) ───────────────────────
-        lbp = comp.op('last_button_press')
-        if not lbp:
-            lbp = comp.create(tableDAT, 'last_button_press')
-            lbp.nodeX = -200; lbp.nodeY = -900
-            lbp.text = "button_id\taction\ttarget_page\tpage_index\nnone\tnone\tnone\t-1"
-
-        # ── Button Execute DAT ────────────────────────────────────────
-        btn_exec = comp.op('button_execute')
-        if not btn_exec:
-            btn_exec = comp.create(datexecuteDAT, 'button_execute')
-            btn_exec.nodeX = -300; btn_exec.nodeY = -1050
-            btn_exec.par.dats        = merge.path
-            btn_exec.par.tablechange = True
-            btn_exec.text = (
-                "def onTableChange(dat):\n"
-                "    lbp = parent().op('last_button_press')\n"
-                "    if lbp and dat.numRows > 1:\n"
-                "        lbp.clear()\n"
-                "        lbp.appendRow(['button_id','action','target_page','page_index'])\n"
-                "        lbp.appendRow([dat[1,0].val,dat[1,1].val,dat[1,2].val,dat[1,3].val])\n"
-                "    ext = parent().ext\n"
-                "    if hasattr(ext, 'WebUITransitionExt'):\n"
-                "        ext.WebUITransitionExt.OnButtonData(dat)\n"
-            )
-
-        # ── Switch A: Frame A — CURRENT page ─────────────────────────
-        sw_a = comp.op('switch_a')
-        if not sw_a:
-            sw_a = comp.create(switchTOP, 'switch_a')
-            sw_a.nodeX = -350; sw_a.nodeY = 0
-            sw_a.par.index = 0
-        # Rewire to all connected In TOPs
-        for i in range(n):
-            try: sw_a.inputConnectors[i].connect(comp.op(f'in{i+1}'))
-            except: pass
-
-        # ── Switch B: Frame B — NEXT page ────────────────────────────
-        sw_b = comp.op('switch_b')
-        if not sw_b:
-            sw_b = comp.create(switchTOP, 'switch_b')
-            sw_b.nodeX = -350; sw_b.nodeY = -200
-            sw_b.par.index = 0
-        for i in range(n):
-            try: sw_b.inputConnectors[i].connect(comp.op(f'in{i+1}'))
-            except: pass
-
-        # ── Timer CHOP ────────────────────────────────────────────────
-        timer = comp.op('timer1')
-        if not timer:
-            timer = comp.create(timerCHOP, 'timer1')
-            timer.nodeX = -350; timer.nodeY = -450
-            timer.par.outfraction = True
-            timer.par.outdone     = True
-
-        # ── CHOP Execute ──────────────────────────────────────────────
+        # ── CHOP Execute ──
         chop_exec = comp.op('chop_exec1')
         if not chop_exec:
             chop_exec = comp.create(chopexecuteDAT, 'chop_exec1')
             chop_exec.nodeX = -100; chop_exec.nodeY = -450
-            chop_exec.par.chops       = timer.path
+            chop_exec.par.chops = timer.path
             chop_exec.par.valuechange = True
             chop_exec.text = (
                 "def onValueChange(channel, sampleIndex, val, prev):\n"
@@ -456,61 +510,80 @@ class WebUITransitionExt:
                 "        ext.WebUITransitionExt.OnTimer(channel, sampleIndex, val, prev)\n"
             )
 
-        # ── Cross TOP: Fade blend ─────────────────────────────────────
-        cross = comp.op('cross1')
-        if not cross:
-            cross = comp.create(crossTOP, 'cross1')
-            cross.nodeX = 100; cross.nodeY = 0
-            cross.inputConnectors[0].connect(sw_a)
-            cross.inputConnectors[1].connect(sw_b)
-            cross.par.crossfade = 0.0
+        # ── Cross TOP (fade): in_current × in_next ──
+        cross = comp.op('cross1') or comp.create(crossTOP, 'cross1')
+        cross.nodeX = 100; cross.nodeY = 200; cross.par.cross = 0.0
+        try: cross.inputConnectors[0].connect(in_cur)
+        except: pass
+        try: cross.inputConnectors[1].connect(in_nxt)
+        except: pass
+        self._setUseInputRes(cross)  # AFTER inputs connected
 
-        # ── Transform TOPs: Slide ─────────────────────────────────────
-        ta = comp.op('transform_a')
-        if not ta:
-            ta = comp.create(transformTOP, 'transform_a')
-            ta.nodeX = 100; ta.nodeY = -200
-            ta.inputConnectors[0].connect(sw_a)
-            ta.par.tx = 0.0; ta.par.extend = 'black'
+        # ── Transform A (current) for slide ──
+        ta = comp.op('transform_a') or comp.create(transformTOP, 'transform_a')
+        ta.nodeX = 100; ta.nodeY = 0; ta.par.tx = 0
+        try: ta.par.extend = 'black'
+        except: pass
+        try: ta.inputConnectors[0].connect(in_cur)
+        except: pass
+        self._setUseInputRes(ta)  # AFTER input connected
 
-        tb = comp.op('transform_b')
-        if not tb:
-            tb = comp.create(transformTOP, 'transform_b')
-            tb.nodeX = 100; tb.nodeY = -360
-            tb.inputConnectors[0].connect(sw_b)
-            tb.par.tx = 0.0; tb.par.extend = 'black'
+        # ── Transform B (next) for slide ──
+        tb = comp.op('transform_b') or comp.create(transformTOP, 'transform_b')
+        tb.nodeX = 100; tb.nodeY = -150; tb.par.tx = 0
+        try: tb.par.extend = 'black'
+        except: pass
+        try: tb.inputConnectors[0].connect(in_nxt)
+        except: pass
+        self._setUseInputRes(tb)  # AFTER input connected
 
-        # ── Composite TOP: Slide merge ────────────────────────────────
-        comp_slide = comp.op('comp_slide')
-        if not comp_slide:
-            comp_slide = comp.create(compositeTOP, 'comp_slide')
-            comp_slide.nodeX = 350; comp_slide.nodeY = -280
-            comp_slide.inputConnectors[0].connect(tb)
-            comp_slide.inputConnectors[1].connect(ta)
-            try: comp_slide.par.operand = 'over'
-            except: pass
+        # ── Composite (slide merge) ──
+        cs = comp.op('comp_slide') or comp.create(compositeTOP, 'comp_slide')
+        cs.nodeX = 350; cs.nodeY = -75
+        try: cs.par.operand = 'over'
+        except: pass
+        try: cs.inputConnectors[0].connect(tb)
+        except: pass
+        try: cs.inputConnectors[1].connect(ta)
+        except: pass
+        self._setUseInputRes(cs)  # AFTER inputs connected
 
-        # ── Switch Effect: 0=Fade, 1=Slide, 2=Custom ─────────────────
-        sw_eff = comp.op('switch_effect')
-        if not sw_eff:
-            sw_eff = comp.create(switchTOP, 'switch_effect')
-            sw_eff.nodeX = 600; sw_eff.nodeY = 0
-            sw_eff.inputConnectors[0].connect(cross)
-            sw_eff.inputConnectors[1].connect(comp_slide)
-            sw_eff.inputConnectors[2].connect(comp.op('in_custom'))
-            sw_eff.par.index = 0
+        # ── Switch Effect: 0=Fade, 1=Slide, 2=Custom ──
+        se = comp.op('switch_effect') or comp.create(switchTOP, 'switch_effect')
+        se.nodeX = 600; se.nodeY = 100; se.par.index = 0
+        try: se.inputConnectors[0].connect(cross)
+        except: pass
+        try: se.inputConnectors[1].connect(cs)
+        except: pass
+        try: se.inputConnectors[2].connect(in_cus)
+        except: pass
+        self._setUseInputRes(se)  # AFTER inputs connected
+        # Prevent sub-pixel interpolation blur on the switch
+        try: se.par.filtertype = 'nearest'
+        except: pass
 
-        # ── Out TOP ───────────────────────────────────────────────────
+        # ── Wire to Out TOP ──
         out1 = comp.op('out1')
-        if not out1:
-            out1 = comp.create(outTOP, 'out1')
-            out1.nodeX = 800; out1.nodeY = 0
-            out1.inputConnectors[0].connect(sw_eff)
-
+        if out1:
+            try: out1.inputConnectors[0].connect(se)
+            except: pass
+            self._setUseInputRes(out1)  # AFTER input connected
         try: comp.par.top = './out1'
         except: pass
 
-        print(f"[Transition] Network built — {n} pages connected. Frame A=switch_a, B=switch_b.")
+        # ── Nav Map Table ──
+        if not comp.op('nav_map'):
+            nd = comp.create(tableDAT, 'nav_map')
+            nd.nodeX = -350; nd.nodeY = -650
+            nd.text = "page_name\tpanel_name\tpage_index"
+
+        # ── Last Button Press Table ──
+        if not comp.op('last_button_press'):
+            lb = comp.create(tableDAT, 'last_button_press')
+            lb.nodeX = -100; lb.nodeY = -650
+            lb.text = "button_id\taction\ttarget_page\tsource\nnone\tnone\tnone\tnone"
+
+        print("[Transition] Network: in_current/in_next/in_usercustom → switch_effect → out1")
 
     # ------------------------------------------------------------------ #
     #  HELPERS
@@ -522,3 +595,276 @@ class WebUITransitionExt:
                 self.comp.par.Status = msg
         except: pass
         print(f"[Transition] {msg}")
+
+    # ------------------------------------------------------------------ #
+    #  PULSE HANDLER
+    # ------------------------------------------------------------------ #
+
+    def onPulse(self, par):
+        """Handles pulse parameter events from par_exec."""
+        if par.name == 'Build':
+            self.Build()
+        elif par.name == 'Forceswitch':
+            self.ForcePage()
+        elif par.name == 'Resetidle':
+            self.ResetIdleTimer()
+
+    # ------------------------------------------------------------------ #
+    #  IDLE TIMEOUT SYSTEM
+    # ------------------------------------------------------------------ #
+
+    def ResetIdleTimer(self):
+        """Called on every touch/key/WS event to reset the idle countdown.
+        Also starts a new analytics session if none is active."""
+        self._last_activity = time.time()
+
+        # Hide idle warning if it was showing
+        if self._idle_warned:
+            self._idle_warned = False
+            self._hideIdleWarning()
+
+        # Start analytics session on first interaction
+        if not self._session_active:
+            self._session_active = True
+            analytics = self._getAnalytics()
+            if analytics:
+                analytics.StartSession(self._active_page)
+
+    def _startIdleCheckLoop(self):
+        """Self-rescheduling idle check — runs every ~1 second."""
+        self._idle_check_active = True
+        self._idleCheck()
+
+    def _idleCheck(self):
+        """Called every ~30 frames (~1 second). Checks idle state."""
+        if not self._idle_check_active:
+            return
+
+        try:
+            timeout = self.comp.par.Idletimeout.eval()
+        except:
+            timeout = 0
+
+        if timeout > 0 and self._session_active:
+            elapsed = time.time() - self._last_activity
+
+            try:
+                warning_duration = self.comp.par.Idlewarning.eval()
+            except:
+                warning_duration = 10
+
+            warning_start = timeout - warning_duration
+
+            if elapsed >= timeout:
+                # TIMEOUT — reset to home
+                self._onIdleReset()
+            elif elapsed >= warning_start and not self._idle_warned:
+                # WARNING — show overlay
+                self._idle_warned = True
+                self._showIdleWarning()
+
+        # Reschedule (runs every ~1 second)
+        run("args[0]._idleCheck()", self, delayFrames=30,
+            delayRef=self.comp)
+
+    def _onIdleReset(self):
+        """Navigate to start page and end the analytics session."""
+        print("[Transition] Idle timeout — resetting to home page.")
+
+        # End analytics session (records drop-off page)
+        analytics = self._getAnalytics()
+        if analytics and analytics.is_active:
+            analytics.EndSession('idle_timeout')
+
+        self._session_active = False
+        self._idle_warned = False
+        self._last_activity = time.time()
+
+        # Hide warning overlay
+        self._hideIdleWarning()
+
+        # Navigate to first page
+        if self._page_order:
+            home = self._page_order[0]
+            if self._active_page != home:
+                self.GoToPage(home)
+
+        # Reset all interactive states on all panels
+        self._resetAllPanels()
+
+    def _resetAllPanels(self):
+        """Sends JS to all web panels to reset forms, scroll, tabs, etc."""
+        reset_js = """
+            (function() {
+                // Reset form inputs to defaults
+                document.querySelectorAll('input, textarea, select').forEach(function(el) {
+                    if (el.type === 'checkbox' || el.type === 'radio') {
+                        el.checked = el.defaultChecked;
+                    } else {
+                        el.value = el.defaultValue || '';
+                    }
+                });
+                // Scroll to top
+                window.scrollTo(0, 0);
+                // Close all accordions
+                document.querySelectorAll('.td-accordion-item.active').forEach(function(el) {
+                    el.classList.remove('active');
+                });
+                // Reset tabs to first
+                document.querySelectorAll('.td-tab-content').forEach(function(el, i) {
+                    el.classList.toggle('active', i === 0);
+                });
+                document.querySelectorAll('.td-tab-btn').forEach(function(el, i) {
+                    el.classList.toggle('active', i === 0);
+                });
+            })();
+        """
+        parent_comp = self.comp.parent()
+        for page_name in self._page_order:
+            panel = parent_comp.op(f'web_{page_name}')
+            if panel:
+                wt = panel.op('webrender1') or panel.op('web_page_path')
+                if wt:
+                    try:
+                        wt.executeJavaScript(reset_js)
+                    except Exception as e:
+                        print(f"[Transition] Reset panel {page_name} error: {e}")
+
+    # ------------------------------------------------------------------ #
+    #  IDLE WARNING OVERLAY
+    # ------------------------------------------------------------------ #
+
+    def _showIdleWarning(self):
+        """Injects a fullscreen warning overlay into the active web page."""
+        try:
+            warning_text = self.comp.par.Idlewarningtext.eval()
+        except:
+            warning_text = 'Touch the screen to continue...'
+
+        try:
+            warning_dur = self.comp.par.Idlewarning.eval()
+        except:
+            warning_dur = 10
+
+        # JS to inject the overlay with a countdown
+        inject_js = f"""
+            (function() {{
+                if (document.getElementById('td-idle-overlay')) return;
+                var overlay = document.createElement('div');
+                overlay.id = 'td-idle-overlay';
+                overlay.innerHTML = `
+                    <div style="
+                        position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+                        background: rgba(0, 0, 0, 0.85);
+                        display: flex; flex-direction: column;
+                        justify-content: center; align-items: center;
+                        z-index: 999998; cursor: pointer;
+                        animation: tdIdleFadeIn 0.5s ease forwards;
+                    ">
+                        <style>
+                            @keyframes tdIdleFadeIn {{
+                                from {{ opacity: 0; }}
+                                to {{ opacity: 1; }}
+                            }}
+                            @keyframes tdIdlePulse {{
+                                0%, 100% {{ transform: scale(1); opacity: 0.8; }}
+                                50% {{ transform: scale(1.05); opacity: 1; }}
+                            }}
+                            #td-idle-text {{
+                                font-family: var(--td-font-heading, 'Orbitron', sans-serif);
+                                font-size: clamp(1.5rem, 3vw, 2.5rem);
+                                color: var(--td-text-primary, #FFFFFF);
+                                text-transform: uppercase;
+                                letter-spacing: 3px;
+                                text-align: center;
+                                animation: tdIdlePulse 2s ease-in-out infinite;
+                                margin-bottom: 2rem;
+                            }}
+                            #td-idle-countdown {{
+                                font-family: var(--td-font-body, 'Inter', sans-serif);
+                                font-size: clamp(1rem, 2vw, 1.5rem);
+                                color: var(--td-text-secondary, #A0A0A0);
+                                text-align: center;
+                            }}
+                            #td-idle-bar {{
+                                width: 200px; height: 4px; margin-top: 1.5rem;
+                                background: var(--td-accent-secondary, #333);
+                                border-radius: 2px; overflow: hidden;
+                            }}
+                            #td-idle-bar-fill {{
+                                height: 100%;
+                                background: var(--td-accent-primary, #00A19B);
+                                transition: width 1s linear;
+                                width: 100%;
+                            }}
+                        </style>
+                        <div id="td-idle-text">{warning_text}</div>
+                        <div id="td-idle-countdown">Resetting in <span id="td-idle-secs">{int(warning_dur)}</span> seconds</div>
+                        <div id="td-idle-bar"><div id="td-idle-bar-fill"></div></div>
+                    </div>
+                `;
+                document.body.appendChild(overlay);
+
+                // Countdown timer
+                var secsLeft = {int(warning_dur)};
+                var totalSecs = secsLeft;
+                window._tdIdleInterval = setInterval(function() {{
+                    secsLeft--;
+                    var el = document.getElementById('td-idle-secs');
+                    var bar = document.getElementById('td-idle-bar-fill');
+                    if (el) el.textContent = Math.max(0, secsLeft);
+                    if (bar) bar.style.width = (secsLeft / totalSecs * 100) + '%';
+                    if (secsLeft <= 0) clearInterval(window._tdIdleInterval);
+                }}, 1000);
+
+                // Touch anywhere to dismiss (will be caught by TD touch handler → ResetIdleTimer)
+                overlay.addEventListener('click', function() {{
+                    clearInterval(window._tdIdleInterval);
+                    overlay.remove();
+                }});
+                overlay.addEventListener('touchstart', function() {{
+                    clearInterval(window._tdIdleInterval);
+                    overlay.remove();
+                }});
+            }})();
+        """
+
+        self._execJSOnActivePanel(inject_js)
+        print(f"[Transition] Idle warning shown ({int(warning_dur)}s countdown)")
+
+    def _hideIdleWarning(self):
+        """Removes the idle warning overlay from the active web page."""
+        hide_js = """
+            (function() {
+                if (window._tdIdleInterval) clearInterval(window._tdIdleInterval);
+                var overlay = document.getElementById('td-idle-overlay');
+                if (overlay) overlay.remove();
+            })();
+        """
+        self._execJSOnActivePanel(hide_js)
+
+    def _execJSOnActivePanel(self, js_code):
+        """Executes JavaScript on the currently active web render TOP."""
+        if not self._active_page:
+            return
+        panel = self.comp.parent().op(f'web_{self._active_page}')
+        if panel:
+            wt = panel.op('webrender1') or panel.op('web_page_path')
+            if wt:
+                try:
+                    wt.executeJavaScript(js_code)
+                except Exception as e:
+                    print(f"[Transition] JS exec error: {e}")
+
+    # ------------------------------------------------------------------ #
+    #  ANALYTICS HELPER
+    # ------------------------------------------------------------------ #
+
+    def _getAnalytics(self):
+        """Returns the analytics extension instance, or None."""
+        comp = self.comp.parent().op('analytics')
+        if comp and hasattr(comp, 'ext'):
+            ext = comp.ext
+            if hasattr(ext, 'WebUIAnalyticsExt'):
+                return ext.WebUIAnalyticsExt
+        return None

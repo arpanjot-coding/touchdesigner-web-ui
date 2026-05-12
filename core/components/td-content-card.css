@@ -7,11 +7,19 @@
  */
 
 .td-content-card {
-    /* Inherits from .td-panel (background blur, border, padding) */
+    /* Self-contained glassmorphic card — no td-panel class required */
+    background: var(--td-bg-surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--td-accent-secondary);
+    border-radius: 24px;
+    padding: clamp(1.5rem, 4vh, 4rem);
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
     display: flex;
     flex-direction: column;
     gap: 1.5rem;
     transition: transform 0.3s ease, box-shadow 0.3s ease;
+    animation: fadeIn 1s ease-out forwards;
 }
 
 .td-content-card:hover {

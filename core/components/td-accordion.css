@@ -53,6 +53,7 @@
 }
 
 .td-accordion-item.active .td-accordion-content {
-    max-height: 1000px; /* Arbitrary large number */
+    max-height: 5000px; /* Large safe value for expanded content */
     padding: 0 1.5rem 1.5rem 1.5rem;
+    will-change: max-height;
 }

@@ -6,21 +6,12 @@
  * We rely heavily on the --td-global-scale and core design tokens.
  */
 
-@import url('../../core/components/_components.css');
+/* Components are now loaded centrally via td-core-theme.css */
 
 /* 
  * The start page doesn't need many overrides because it uses the standard td-hero component.
+ * .glow-text is defined centrally in td-core-theme.css
  */
-
-/* 
- * GLOW TEXT: 
- * Uses the primary brand color to create a neon-like shadow effect.
- * Note the use of calc() to dynamically scale based on the user's base scale.
- */
-.glow-text {
-    color: var(--td-accent-primary);
-    text-shadow: 0 0 15px var(--td-accent-primary);
-}
 
 /* Constrain the width of the paragraph text for better reading readability */
 .content-box {

@@ -67,13 +67,14 @@ window.TDBackgrounds = {
                 this.element.style.backgroundColor = conf.color || 'var(--td-bg-base)';
                 break;
                 
-            case 'gradient':
+            case 'gradient': {
                 const angle = conf.angle || 135;
                 const colors = (conf.colors || ['var(--td-bg-base)', 'var(--td-accent-secondary)']).join(', ');
                 this.element.style.background = `linear-gradient(${angle}deg, ${colors})`;
                 break;
+            }
                 
-            case 'animated-gradient':
+            case 'animated-gradient': {
                 const aColors = (conf.colors || ['#050505', '#0a1628', '#050505']).join(', ');
                 const aAngle = conf.angle || 135;
                 this.element.style.background = `linear-gradient(${aAngle}deg, ${aColors})`;
@@ -89,13 +90,15 @@ window.TDBackgrounds = {
                 
                 this.element.style.animation = `gradientShift ${conf.speed || '15s'} ease infinite`;
                 break;
+            }
                 
-            case 'image':
+            case 'image': {
                 this.element.style.backgroundImage = `url('${conf.src || ''}')`;
                 this.element.style.backgroundSize = conf.size || 'cover';
                 this.element.style.backgroundPosition = conf.position || 'center';
                 this.element.style.opacity = conf.opacity !== undefined ? conf.opacity : 1;
                 break;
+            }
                 
             case 'video':
                 const video = document.createElement('video');
@@ -191,9 +194,11 @@ window.TDBackgrounds = {
                         const p2 = particles[j];
                         const dx = p.x - p2.x;
                         const dy = p.y - p2.y;
-                        const dist = Math.sqrt(dx*dx + dy*dy);
+                        const distSq = dx*dx + dy*dy;
                         
-                        if (dist < 150) {
+                        // Squared-distance check avoids expensive sqrt for distant pairs
+                        if (distSq < 22500) { // 150 * 150
+                            const dist = Math.sqrt(distSq);
                             ctx.beginPath();
                             ctx.strokeStyle = color.replace(/[\d\.]+\)$/g, `${1 - dist/150})`);
                             ctx.lineWidth = 1;

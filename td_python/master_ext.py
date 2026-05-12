@@ -55,6 +55,9 @@ class WebUIMasterExt:
         self._suppress_callbacks = False
         self._web_render_tops = []  # Cache of connected Web Render TOPs
         self._par_to_json = {}     # Reverse lookup: sanitized par name → original JSON key
+        self._cached_master = None # In-memory JSON cache for debounced writes
+        self._master_dirty = False # Dirty flag for deferred flush
+        self._flush_scheduled = False
         print("[WebUI Master] Extension initialized.")
         # Auto-setup: create parexec1 inside this COMP after 5 frames,
         # then auto-build parameters from master.json after 10 frames.
@@ -152,9 +155,13 @@ class WebUIMasterExt:
                     "    page_id, payload = message.split('|', 1)\n"
                     "    _root = webServerDAT.parent().parent()\n"
                     "\n"
+                    "    # ── Reset idle timer on any browser activity ──\n"
+                    "    trans = _root.op('transition_0')\n"
+                    "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                    "        trans.ext.WebUITransitionExt.ResetIdleTimer()\n"
+                    "\n"
                     "    # ── Button events → route to TRANSITION COMP (global navigation) ──\n"
                     "    if payload.startswith('button:'):\n"
-                    "        trans = _root.op('transition')\n"
                     "        if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
                     "            trans.ext.WebUITransitionExt.OnButtonEvent(payload, page_id)\n"
                     "        else:\n"
@@ -187,27 +194,45 @@ class WebUIMasterExt:
         return os.path.join(project, 'core', 'master.json')
 
     def _readMasterJson(self):
-        """Reads and returns master.json as a dict."""
+        """Reads master.json, using in-memory cache if available."""
+        if self._cached_master is not None:
+            return self._cached_master
         path = self._getMasterJsonPath()
         if not path or not os.path.exists(path):
             return {}
         try:
             with open(path, 'r', encoding='utf-8') as f:
-                return json.load(f)
+                data = json.load(f)
+                self._cached_master = data
+                return data
         except Exception as e:
             print(f"[WebUI Master] Error reading master.json: {e}")
             return {}
 
     def _writeMasterJson(self, data):
-        """Writes a dict back to master.json."""
-        path = self._getMasterJsonPath()
-        if not path:
-            return
-        try:
-            with open(path, 'w', encoding='utf-8') as f:
-                json.dump(data, f, indent=4, ensure_ascii=False)
-        except Exception as e:
-            print(f"[WebUI Master] Error writing master.json: {e}")
+        """Buffers write in memory. Actual disk I/O deferred to _flushToDisk()."""
+        self._cached_master = data
+        self._master_dirty = True
+        self._scheduleDiskFlush()
+
+    def _scheduleDiskFlush(self):
+        """Schedules a deferred disk write ~500ms from now (15 frames at 30fps)."""
+        if not self._flush_scheduled:
+            self._flush_scheduled = True
+            run("args[0]._flushToDisk()", self, delayFrames=15, delayRef=self.ownerComp)
+
+    def _flushToDisk(self):
+        """Writes cached JSON to disk. Called by deferred run(), not directly."""
+        self._flush_scheduled = False
+        if self._master_dirty and self._cached_master is not None:
+            path = self._getMasterJsonPath()
+            if path:
+                try:
+                    with open(path, 'w', encoding='utf-8') as f:
+                        json.dump(self._cached_master, f, indent=4, ensure_ascii=False)
+                except Exception as e:
+                    print(f"[WebUI Master] Flush error: {e}")
+            self._master_dirty = False
 
     def _execJSAll(self, js_code):
         """
@@ -255,7 +280,9 @@ class WebUIMasterExt:
         
         try:
             # ---- Clear old auto-generated pages ---- #
-            auto_pages = ['Themecolors', 'Typography', 'Cursor', 'Scrollbar', 'Transition', 'Background']
+            auto_pages = ['Themecolors', 'Theme Colors', 'Typography',
+                          'Theme Typography', 'Cursor', 'Scrollbar',
+                          'Transition', 'Background']
             for page_name in auto_pages:
                 try:
                     for p in self.ownerComp.customPages:
@@ -267,22 +294,38 @@ class WebUIMasterExt:
             # =================== THEME COLORS ========================== #
             colors = data.get('theme', {}).get('colors', {})
             if colors:
-                page = self.ownerComp.appendCustomPage('Themecolors')
+                page = self.ownerComp.appendCustomPage('Theme Colors')
                 for key, value in colors.items():
                     san_name = self._sanitizeParName('Color', key)
                     self._par_to_json[san_name] = ('colors', key)
-                    par = page.appendStr(
-                        san_name,
-                        label=self._camelToLabel(key)
-                    )
-                    if len(par) > 0:
-                        par[0].default = str(value)
-                        par[0].val = str(value)
+                    css_val = str(value)
+
+                    # Detect if this color uses alpha (rgba)
+                    if css_val.lower().startswith('rgba'):
+                        r, g, b, a = self._cssColorToRgba(css_val)
+                        par = page.appendRGBA(
+                            san_name,
+                            label=self._camelToLabel(key)
+                        )
+                        if len(par) >= 4:
+                            for i, v in enumerate([r, g, b, a]):
+                                par[i].default = v
+                                par[i].val = v
+                    else:
+                        r, g, b = self._hexToRgb(css_val)
+                        par = page.appendRGB(
+                            san_name,
+                            label=self._camelToLabel(key)
+                        )
+                        if len(par) >= 3:
+                            for i, v in enumerate([r, g, b]):
+                                par[i].default = v
+                                par[i].val = v
 
             # =================== TYPOGRAPHY ============================ #
             typo = data.get('theme', {}).get('typography', {})
             if typo:
-                page = self.ownerComp.appendCustomPage('Typography')
+                page = self.ownerComp.appendCustomPage('Theme Typography')
                 for key, value in typo.items():
                     san_name = self._sanitizeParName('Typo', key)
                     self._par_to_json[san_name] = ('typography', key)
@@ -315,10 +358,12 @@ class WebUIMasterExt:
                     par[0].default = int(cursor.get('enabled', True))
                     par[0].val = int(cursor.get('enabled', True))
                 
-                par = page.appendStr('Cursorcolor', label='Cursor Color')
-                if len(par) > 0:
-                    par[0].default = cursor.get('color', '#00A19B')
-                    par[0].val = cursor.get('color', '#00A19B')
+                r, g, b = self._hexToRgb(cursor.get('color', '#00A19B'))
+                par = page.appendRGB('Cursorcolor', label='Cursor Color')
+                if len(par) >= 3:
+                    for i, v in enumerate([r, g, b]):
+                        par[i].default = v
+                        par[i].val = v
                 
                 par = page.appendStr('Cursorsize', label='Cursor Size')
                 if len(par) > 0:
@@ -335,10 +380,12 @@ class WebUIMasterExt:
                     par[0].default = int(scrollbar.get('enabled', False))
                     par[0].val = int(scrollbar.get('enabled', False))
                 
-                par = page.appendStr('Scrollbarcolor', label='Scrollbar Color')
-                if len(par) > 0:
-                    par[0].default = scrollbar.get('color', '#00A19B')
-                    par[0].val = scrollbar.get('color', '#00A19B')
+                r, g, b = self._hexToRgb(scrollbar.get('color', '#00A19B'))
+                par = page.appendRGB('Scrollbarcolor', label='Scrollbar Color')
+                if len(par) >= 3:
+                    for i, v in enumerate([r, g, b]):
+                        par[i].default = v
+                        par[i].val = v
                 
                 par = page.appendStr('Scrollbarwidth', label='Scrollbar Width')
                 if len(par) > 0:
@@ -386,13 +433,21 @@ class WebUIMasterExt:
                 
                 config = background.get('config', {})
                 
-                # Gradient colors (stored as semicolon-separated string for TD)
-                colors = config.get('colors', ['#050505', '#0a1628', '#050505'])
-                par = page.appendStr('Bgcolors', label='Gradient Colors (;-separated)')
-                if len(par) > 0:
-                    color_str = ';'.join(colors)
-                    par[0].default = color_str
-                    par[0].val = color_str
+                # Gradient colors (3 individual color pickers)
+                gradient_colors = config.get('colors', ['#050505', '#0a1628', '#050505'])
+                # Pad or trim to exactly 3
+                while len(gradient_colors) < 3:
+                    gradient_colors.append('#050505')
+
+                gradient_labels = ['Gradient Start', 'Gradient Mid', 'Gradient End']
+                for ci, (gc, gl) in enumerate(zip(gradient_colors[:3], gradient_labels)):
+                    gname = f'Bgcolor{ci + 1}val'
+                    r, g, b = self._hexToRgb(gc)
+                    par = page.appendRGB(gname, label=gl)
+                    if len(par) >= 3:
+                        for i, v in enumerate([r, g, b]):
+                            par[i].default = v
+                            par[i].val = v
                 
                 # Angle
                 par = page.appendFloat('Bgangle', label='Gradient Angle')
@@ -435,6 +490,10 @@ class WebUIMasterExt:
         finally:
             self._suppress_callbacks = False
 
+    # ------------------------------------------------------------------ #
+    #   HELPERS: Naming & Labels
+    # ------------------------------------------------------------------ #
+
     def _camelToLabel(self, name):
         """Converts camelCase to a human-readable label: textPrimary → Text Primary"""
         result = name[0].upper()
@@ -452,17 +511,74 @@ class WebUIMasterExt:
         e.g. ('Color', 'textPrimary') → 'Colortextprimary'
         """
         raw = prefix + key
-        # Remove non-alphanumeric characters
         clean = ''.join(c for c in raw if c.isalnum())
-        # Ensure starts with uppercase, rest lowercase
         if clean:
             clean = clean[0].upper() + clean[1:].lower()
-            
-        # Cannot end with a digit
         if clean and clean[-1].isdigit():
             clean += 'val'
-            
         return clean if clean else 'Param'
+
+    # ------------------------------------------------------------------ #
+    #   HELPERS: Color conversion (CSS ↔ TD float tuples)
+    # ------------------------------------------------------------------ #
+
+    def _hexToRgb(self, hex_str):
+        """Converts '#RRGGBB' to (r, g, b) floats 0.0–1.0."""
+        h = hex_str.strip().lstrip('#')
+        if len(h) == 3:
+            h = h[0]*2 + h[1]*2 + h[2]*2
+        if len(h) < 6:
+            h = h.ljust(6, '0')
+        r = int(h[0:2], 16) / 255.0
+        g = int(h[2:4], 16) / 255.0
+        b = int(h[4:6], 16) / 255.0
+        return (r, g, b)
+
+    def _cssColorToRgba(self, css_str):
+        """Parses 'rgba(20, 20, 20, 0.7)' into (r, g, b, a) floats 0.0–1.0."""
+        import re
+        m = re.match(r'rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)(?:\s*,\s*([\d.]+))?\s*\)', css_str)
+        if m:
+            r = float(m.group(1)) / 255.0
+            g = float(m.group(2)) / 255.0
+            b = float(m.group(3)) / 255.0
+            a = float(m.group(4)) if m.group(4) else 1.0
+            return (r, g, b, a)
+        # Fallback: try hex
+        rgb = self._hexToRgb(css_str)
+        return (rgb[0], rgb[1], rgb[2], 1.0)
+
+    def _rgbToHex(self, r, g, b):
+        """Converts TD float (0.0–1.0) RGB back to '#RRGGBB'."""
+        ri = max(0, min(255, int(round(r * 255))))
+        gi = max(0, min(255, int(round(g * 255))))
+        bi = max(0, min(255, int(round(b * 255))))
+        return f'#{ri:02X}{gi:02X}{bi:02X}'
+
+    def _rgbaToCSS(self, r, g, b, a):
+        """Converts TD float (0.0–1.0) RGBA back to 'rgba(r, g, b, a)'."""
+        ri = max(0, min(255, int(round(r * 255))))
+        gi = max(0, min(255, int(round(g * 255))))
+        bi = max(0, min(255, int(round(b * 255))))
+        return f'rgba({ri}, {gi}, {bi}, {round(a, 2)})'
+
+    def _readColorPar(self, par_name):
+        """
+        Reads an RGB or RGBA color ParGroup and returns its CSS string.
+        Checks how many channels the parameter group has (3=RGB, 4=RGBA).
+        """
+        try:
+            pg = getattr(self.ownerComp.parGroup, par_name, None)
+            if pg is None:
+                return '#FFFFFF'
+            vals = [p.eval() for p in pg]
+            if len(vals) >= 4:
+                return self._rgbaToCSS(*vals[:4])
+            elif len(vals) >= 3:
+                return self._rgbToHex(*vals[:3])
+        except Exception:
+            pass
+        return '#FFFFFF'
 
     # ------------------------------------------------------------------ #
     #   PARAMETER VALUE CHANGE HANDLER
@@ -480,6 +596,13 @@ class WebUIMasterExt:
         if self._suppress_callbacks:
             return
 
+        # Fix 1: Defensive rebuild if _par_to_json lost on restart
+        if not self._par_to_json:
+            print("[WebUI Master] Warning: _par_to_json empty, rebuilding...")
+            self.BuildParameters()
+            if not self._par_to_json:
+                return  # master.json is probably missing
+
         par_name = par.name
         new_value = par.eval()
         page_name = par.page.name.lower() if par.page else ''
@@ -487,22 +610,35 @@ class WebUIMasterExt:
         data = self._readMasterJson()
         
         # ----- THEME COLORS ----- #
-        if page_name == 'themecolors':
-            # Use reverse lookup to get original JSON key
-            if par_name in self._par_to_json:
-                _, json_key = self._par_to_json[par_name]
+        if page_name == 'theme colors':
+            # Color pars fire per-channel (r/g/b/a). Strip channel suffix
+            # to find the base par name in our lookup table.
+            base_name = par_name.rstrip('rgba0123456789')
+            if not base_name:
+                base_name = par_name
+
+            # Find the lookup entry
+            lookup_name = None
+            for candidate in (par_name, base_name, base_name.rstrip('r')):
+                if candidate in self._par_to_json:
+                    lookup_name = candidate
+                    break
+
+            if lookup_name:
+                _, json_key = self._par_to_json[lookup_name]
             else:
-                json_key = par_name[5:]  # Fallback: strip 'Color'
-                json_key = json_key[0].lower() + json_key[1:]
-            
-            data.setdefault('theme', {}).setdefault('colors', {})[json_key] = new_value
+                return  # Unknown parameter — ignore
+
+            # Read the full color value from the ParGroup (not the single channel)
+            css_color = self._readColorPar(lookup_name)
+            data.setdefault('theme', {}).setdefault('colors', {})[json_key] = css_color
             self._writeMasterJson(data)
-            
+
             theme_payload = json.dumps(data.get('theme', {}))
             self._execJSAll(f"window.TDUI.setTheme({theme_payload})")
 
         # ----- TYPOGRAPHY ----- #
-        elif page_name == 'typography':
+        elif page_name == 'theme typography':
             if par_name in self._par_to_json:
                 _, json_key = self._par_to_json[par_name]
             else:
@@ -526,8 +662,8 @@ class WebUIMasterExt:
             cursor = data.setdefault('cursor', {})
             if par_name == 'Cursorenabled':
                 cursor['enabled'] = bool(new_value)
-            elif par_name == 'Cursorcolor':
-                cursor['color'] = str(new_value)
+            elif par_name.startswith('Cursorcolor'):
+                cursor['color'] = self._readColorPar('Cursorcolor')
             elif par_name == 'Cursorsize':
                 cursor['size'] = str(new_value)
             
@@ -540,8 +676,8 @@ class WebUIMasterExt:
             scrollbar = data.setdefault('scrollbar', {})
             if par_name == 'Scrollbarenabled':
                 scrollbar['enabled'] = bool(new_value)
-            elif par_name == 'Scrollbarcolor':
-                scrollbar['color'] = str(new_value)
+            elif par_name.startswith('Scrollbarcolor'):
+                scrollbar['color'] = self._readColorPar('Scrollbarcolor')
             elif par_name == 'Scrollbarwidth':
                 scrollbar['width'] = str(new_value)
             
@@ -570,9 +706,13 @@ class WebUIMasterExt:
             
             if par_name == 'Bgtype':
                 bg['type'] = str(new_value)
-            elif par_name == 'Bgcolors':
-                # Parse semicolon-separated color string back to list
-                config['colors'] = [c.strip() for c in str(new_value).split(';') if c.strip()]
+            elif par_name.startswith('Bgcolor'):
+                # Read all 3 gradient color pickers and rebuild the colors array
+                grad = []
+                for ci in range(1, 4):
+                    gname = f'Bgcolor{ci}val'
+                    grad.append(self._readColorPar(gname))
+                config['colors'] = grad
             elif par_name == 'Bgangle':
                 config['angle'] = float(new_value)
             elif par_name == 'Bgspeed':

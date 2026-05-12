@@ -93,38 +93,35 @@ window.TDTransitions = {
     },
 
     enter: function() {
-        if (this.settings.type === 'none') return;
-        
-        // Special case for curtain (requires specific DOM elements, falling back to fade for now if not implemented)
-        if (this.settings.type === 'curtain') {
-           this.settings.type = 'fade';
-        }
+        const type = this.settings.type === 'curtain' ? 'fade' : this.settings.type;
+        if (type === 'none') return;
         
         // Add entrance class to body
-        document.body.classList.add(`transition-${this.settings.type}-in`);
+        document.body.classList.add(`transition-${type}-in`);
         
-        // Clean up class after animation
+        // Clean up class after animation (type captured in closure)
+        const durStr = this.settings.duration || '0.4s';
+        const durMs = durStr.endsWith('ms') ? parseFloat(durStr) : parseFloat(durStr) * 1000;
         setTimeout(() => {
-             document.body.classList.remove(`transition-${this.settings.type}-in`);
-        }, parseFloat(this.settings.duration) * 1000 + 50);
+             document.body.classList.remove(`transition-${type}-in`);
+        }, durMs + 50);
     },
 
     exit: function(callback) {
-        if (this.settings.type === 'none') {
+        const type = this.settings.type === 'curtain' ? 'fade' : this.settings.type;
+        if (type === 'none') {
             if (callback) callback();
             return;
         }
 
-        if (this.settings.type === 'curtain') {
-            this.settings.type = 'fade';
-        }
-
         // Add exit class to body
-        document.body.classList.add(`transition-${this.settings.type}-out`);
+        document.body.classList.add(`transition-${type}-out`);
 
-        // Wait for transition duration before executing callback
-        const durMs = parseFloat(this.settings.duration) * 1000;
+        // Wait for transition duration before cleanup and callback
+        const durStr = this.settings.duration || '0.4s';
+        const durMs = durStr.endsWith('ms') ? parseFloat(durStr) : parseFloat(durStr) * 1000;
         setTimeout(() => {
+            document.body.classList.remove(`transition-${type}-out`);
             if (callback) callback();
         }, durMs);
     }

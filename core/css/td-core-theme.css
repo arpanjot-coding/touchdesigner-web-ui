@@ -1,4 +1,40 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Orbitron:wght@500;700;900&display=swap');
+/* ============================================================================
+ * LOCAL FONT LOADING — Offline-safe for kiosk/booth installations
+ * Fonts bundled in assets/fonts/ so no internet connection is required.
+ * ============================================================================ */
+@font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Light.ttf') format('truetype');
+    font-weight: 300; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-Regular.ttf') format('truetype');
+    font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: 'Inter';
+    src: url('../../assets/fonts/Inter-SemiBold.ttf') format('truetype');
+    font-weight: 600; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: 'Orbitron';
+    src: url('../../assets/fonts/Orbitron-Medium.ttf') format('truetype');
+    font-weight: 500; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: 'Orbitron';
+    src: url('../../assets/fonts/Orbitron-Bold.ttf') format('truetype');
+    font-weight: 700; font-style: normal; font-display: swap;
+}
+@font-face {
+    font-family: 'Orbitron';
+    src: url('../../assets/fonts/Orbitron-Black.ttf') format('truetype');
+    font-weight: 900; font-style: normal; font-display: swap;
+}
+
+/* Fix 20: Centralized component import — pages no longer need to import this */
+@import url('../components/_components.css');
 
 /**
  * ==========================================
