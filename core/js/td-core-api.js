@@ -301,9 +301,13 @@ window.TDUI = {
                     ::-webkit-scrollbar { width: ${width}; display: block; }
                     ::-webkit-scrollbar-track { background: var(--td-bg-base); }
                     ::-webkit-scrollbar-thumb { background: ${color}; border-radius: ${width}; }
+                    body { scrollbar-width: auto !important; scrollbar-color: ${color} var(--td-bg-base) !important; -ms-overflow-style: auto !important; overflow-y: scroll !important; }
                 `;
             } else {
-                styleTag.innerHTML = `::-webkit-scrollbar { display: none; }`;
+                styleTag.innerHTML = `
+                    ::-webkit-scrollbar { display: none; }
+                    body { scrollbar-width: none !important; -ms-overflow-style: none !important; }
+                `;
             }
         }
     },

@@ -445,9 +445,11 @@ class WebUIMasterExt:
         # Ensure starts with uppercase, rest lowercase
         if clean:
             clean = clean[0].upper() + clean[1:].lower()
-        # Strip trailing digits (TD rule)
-        while clean and clean[-1].isdigit():
-            clean = clean[:-1]
+            
+        # Cannot end with a digit
+        if clean and clean[-1].isdigit():
+            clean += 'val'
+            
         return clean if clean else 'Param'
 
     # ------------------------------------------------------------------ #

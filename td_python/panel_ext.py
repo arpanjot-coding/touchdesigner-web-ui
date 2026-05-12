@@ -87,8 +87,11 @@ class WebUIPanelExt:
         # Auto-set the Web Render TOP URL to dynamic expression if parameters exist
         try:
             if hasattr(self.ownerComp.par, 'Projectpath') and hasattr(self.ownerComp.par, 'Selectpage'):
-                web_top.par.url.expr = "'\"file:///\" + parent().par.Projectpath.eval().replace(\"\\\\\\\\\", \"/\").replace(\" \", \"%20\") + \"/pages/\" + parent().par.Selectpage.eval() + \"/index.html\"'"
-                print(f"[WebUI Panel] Setup: URL expression set on '{web_top_name}'.")
+                p_path = self.ownerComp.par.Projectpath.eval()
+                p_page = self.ownerComp.par.Selectpage.eval()
+                url_str = f"file:///{p_path.replace(chr(92), '/').replace(' ', '%20')}/pages/{p_page}/index.html"
+                web_top.par.url = url_str
+                print(f"[WebUI Panel] Setup: URL set on '{web_top_name}'.")
         except Exception as e:
             print(f"[WebUI Panel] Setup: Could not set URL expression: {e}")
 
@@ -359,6 +362,8 @@ class WebUIPanelExt:
     #   SCHEMA → CUSTOM PARAMETERS (The core auto-builder)
     # ------------------------------------------------------------------ #
     
+
+        
     def BuildParametersFromSchema(self, schema_dict):
         """
         Dynamically creates Custom Parameter pages on this COMP based on
@@ -525,17 +530,27 @@ class WebUIPanelExt:
     def _sanitizeParName(self, name):
         """
         Converts a data-td-id like 'section_1_title' into a valid
-        TouchDesigner parameter name like 'Section1title'.
-        TD par names: alphanumeric only, must start with uppercase letter.
+        TouchDesigner parameter name like 'Section1titleval'.
+        TD par names: alphanumeric only, must start with uppercase letter,
+        followed by lowercase letters/numbers, and cannot end with a digit.
         """
-        # Remove underscores and make CamelCase
-        parts = name.split('_')
-        camel = ''.join(part.capitalize() for part in parts)
-        # Remove any remaining non-alphanumeric chars
-        clean = ''.join(c for c in camel if c.isalnum())
-        # Ensure starts with uppercase letter
-        if clean and not clean[0].isalpha():
+        import re
+        # Remove all non-alphanumeric characters
+        clean = re.sub(r'[^a-zA-Z0-9]', '', str(name))
+        if not clean:
+            return "Unknown"
+        
+        # Must start with uppercase letter
+        if not clean[0].isalpha():
             clean = 'P' + clean
+            
+        # First letter uppercase, rest lowercase
+        clean = clean[0].upper() + clean[1:].lower()
+        
+        # Cannot end with a digit
+        if clean[-1].isdigit():
+            clean += 'val'
+            
         return clean
 
     def _parNameToJsonKey(self, par_name):

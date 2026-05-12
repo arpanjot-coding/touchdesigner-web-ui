@@ -156,8 +156,11 @@ class WebUIBootstrapExt:
 
         # 3. Create Startup DAT
         self._createStartupDAT()
+        
+        # 4. Create Output Switch TOP
+        self._createOutputSwitch(pages)
 
-        self._updateStatus(f"Success! Built master + {len(pages)} panels.")
+        self._updateStatus(f"Success! Built master + {len(pages)} panels + Switch TOP.")
 
     def Rebuild(self):
         """Destroys all auto-created operators and runs Build() from scratch."""
@@ -186,6 +189,12 @@ class WebUIBootstrapExt:
         if startup:
             startup.destroy()
             print("[WebUI Bootstrap] Destroyed execute1")
+
+        # Destroy switch TOP
+        switch = parent_comp.op('Web_Output')
+        if switch:
+            switch.destroy()
+            print("[WebUI Bootstrap] Destroyed Web_Output")
 
         # Re-run build
         self.Build()
@@ -275,29 +284,7 @@ class WebUIBootstrapExt:
                 ext_dat.text = panel_code
         print(f"[WebUI Bootstrap] Injected and synced panel_ext.py into {panel_name}.")
 
-        # Create Web Render TOP with dynamic URL expression
-        webtop = panel.create(webrenderTOP, 'web_page_path')
-        webtop.nodeX = 0
-        webtop.nodeY = -500
-        webtop.par.url.expr = (
-            '"file:///" + parent().par.Projectpath.eval().replace("\\\\", "/").replace(" ", "%20") + "/pages/" + parent().par.Selectpage.eval() + "/index.html"'
-        )
-        webtop.par.active.expr = 'parent().par.Active'
-
-        # Create Null TOP and wire it up
-        out_top = panel.create(nullTOP, 'web_out_render')
-        out_top.nodeX = 150
-        out_top.nodeY = -500
-        out_top.inputConnectors[0].connect(webtop)
-
-        # Set panel background to the Null TOP
-        panel.par.top = './web_out_render'
-
-        # Set extension to reference the internal Text DAT
-        panel.par.extension1 = "me.op('panel_ext').module.WebUIPanelExt(me)"
-        panel.par.promoteextension1 = True
-
-        # Create custom Settings page
+        # Create custom Settings page first so expressions don't fail on creation
         cpage = panel.appendCustomPage('Settings')
         p_active = cpage.appendToggle('Active', label='Active')[0]
         p1 = cpage.appendStr('Projectpath', label='Projectpath')[0]
@@ -308,6 +295,28 @@ class WebUIBootstrapExt:
         p1.val = project_path
         p2.val = page_name
         p3.val = 'web_page_path'
+
+        # Create Web Render TOP with dynamic URL
+        webtop = panel.create(webrenderTOP, 'web_page_path')
+        webtop.nodeX = 0
+        webtop.nodeY = -500
+        
+        url_str = f"file:///{project_path.replace(chr(92), '/').replace(' ', '%20')}/pages/{page_name}/index.html"
+        webtop.par.url = url_str
+        webtop.par.active.expr = 'parent().par.Active'
+
+        # Create Out TOP and wire it up
+        out_top = panel.create(outTOP, 'out1')
+        out_top.nodeX = 150
+        out_top.nodeY = -500
+        out_top.inputConnectors[0].connect(webtop)
+
+        # Set panel background to the Out TOP (no ./ so it looks inside correctly)
+        panel.par.top = 'out1'
+
+        # Set extension to reference the internal Text DAT
+        panel.par.extension1 = "me.op('panel_ext').module.WebUIPanelExt(me)"
+        panel.par.promoteextension1 = True
 
         # Re-init extensions so panel_ext initialises and runs Setup()
         self._reinitExtensions(panel)
@@ -348,3 +357,32 @@ class WebUIBootstrapExt:
         startup.text = code
         startup.par.start = True
         print("[WebUI Bootstrap] Created execute1 startup DAT.")
+
+    def _createOutputSwitch(self, pages):
+        """Creates a Switch TOP to select between the panel COMPs."""
+        parent_comp = self.ownerComp.parent()
+        switch_name = 'Web_Output'
+        switch = parent_comp.op(switch_name)
+
+        if switch:
+            print(f"[WebUI Bootstrap] Switch TOP '{switch_name}' already exists. Skipping.")
+            return
+
+        switch = parent_comp.create(switchTOP, switch_name)
+        switch.nodeX = self.ownerComp.nodeX + 700
+        switch.nodeY = self.ownerComp.nodeY - 300
+
+        # Wire all panels into the switch
+        for i, page in enumerate(pages):
+            panel = parent_comp.op(f'web_{page}')
+            if panel and len(panel.outputConnectors) > 0:
+                switch.inputConnectors[i].connect(panel.outputConnectors[0])
+
+        # Enable the viewer and the network background display (blue dot)
+        switch.viewer = True
+        try:
+            switch.display = True
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not set display flag: {e}")
+        
+        print(f"[WebUI Bootstrap] Created switch TOP: {switch_name}")

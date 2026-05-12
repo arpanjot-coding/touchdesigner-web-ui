@@ -12,22 +12,61 @@
         "section_2_body": "PU106A Hybrid, 1.6 L Direct Injection V6 Turbocharged engine.",
         "section_2_body2": "Over 800+ Horsepower with MGU-K and MGU-H integration.",
         "prev_btn": "PREVIOUS",
-        "next_btn": "NEXT PAGE"
+        "next_btn": "NEXT "
     },
     "positions": {
-        "main_title": { "x": 0, "y": 0 },
-        "sub_title": { "x": 0, "y": 0 },
-        "stat_1_value": { "x": 0, "y": 0 },
-        "stat_1_label": { "x": 0, "y": 0 },
-        "stat_2_value": { "x": 0, "y": 0 },
-        "stat_2_label": { "x": 0, "y": 0 },
-        "section_1_title": { "x": 0, "y": 0 },
-        "section_1_body": { "x": 0, "y": 0 },
-        "section_2_title": { "x": 0, "y": 0 },
-        "section_2_body": { "x": 0, "y": 0 },
-        "section_2_body2": { "x": 0, "y": 0 },
-        "prev_btn": { "x": 0, "y": 0 },
-        "next_btn": { "x": 0, "y": 0 }
+        "main_title": {
+            "x": 0,
+            "y": 0
+        },
+        "sub_title": {
+            "x": 0,
+            "y": 0
+        },
+        "stat_1_value": {
+            "x": 0,
+            "y": 0
+        },
+        "stat_1_label": {
+            "x": 0,
+            "y": 0
+        },
+        "stat_2_value": {
+            "x": 0,
+            "y": 0
+        },
+        "stat_2_label": {
+            "x": 0,
+            "y": 0
+        },
+        "section_1_title": {
+            "x": 0,
+            "y": 0
+        },
+        "section_1_body": {
+            "x": 0,
+            "y": 0
+        },
+        "section_2_title": {
+            "x": 0,
+            "y": 0
+        },
+        "section_2_body": {
+            "x": 0,
+            "y": 0
+        },
+        "section_2_body2": {
+            "x": 0,
+            "y": 0
+        },
+        "prev_btn": {
+            "x": 0,
+            "y": 0
+        },
+        "next_btn": {
+            "x": 0,
+            "y": 0
+        }
     },
     "animations": {
         "spinSpeed": "5s",
