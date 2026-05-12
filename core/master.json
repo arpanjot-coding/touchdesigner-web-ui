@@ -42,5 +42,22 @@
             "angle": 135,
             "speed": "15s"
         }
+    },
+    "attractLoop": {
+        "enabled": true,
+        "type": "gradient",
+        "src": "",
+        "ctaText": "Touch to Begin",
+        "delay": 3,
+        "muted": true
+    },
+    "media": {
+        "volume": 1.0,
+        "muted": false,
+        "autoplay": false
+    },
+    "language": {
+        "active": "en",
+        "showSwitcher": true
     }
 }

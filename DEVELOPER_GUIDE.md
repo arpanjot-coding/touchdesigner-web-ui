@@ -1,5 +1,5 @@
 # TouchDesigner WEB Template Developer Guide
-*Version 3.0 (Full Bridge Edition)*
+*Version 4.0 (Kiosk OS Edition)*
 
 ## 🚨 PRIME DIRECTIVE: Strict Component & JSON Separation 🚨
 
@@ -7,7 +7,7 @@ This project uses a **Server-Driven UI architecture**. Do not treat this like a 
 The frontend is a "dumb" renderer. All content, configuration, themes, transitions, and backgrounds are driven by JSON files. TouchDesigner acts as the backend server reading/writing these JSONs.
 
 ### The 3 Rules
-1. **Never hardcode styles** in `style.css` (Colors, fonts). Always use the CSS variables mapped from `master.json`.
+1. **Never hardcode styles** in CSS (Colors, fonts). Always use the CSS variables mapped from `master.json`.
 2. **Never put content in HTML**. Text, images, and video URLs must be injected via `content.json`.
 3. **Use the `td-comp` convention**. All structural elements must be wrapped in components so TouchDesigner can discover them via `getSchema()`.
 
@@ -17,25 +17,49 @@ The frontend is a "dumb" renderer. All content, configuration, themes, transitio
 
 ```text
 WEB Template/
-├── assets/                     # Shared images, videos, and fonts
+├── assets/                     # Shared images, videos, fonts, QR codes
+│   └── fonts/                  # Bundled offline fonts (Inter, Orbitron)
 ├── core/
-│   ├── master.json             # Global Theme, Transitions, Backgrounds
+│   ├── master.json             # Global Theme, Transitions, Backgrounds, Attract Loop, Media, Language
 │   ├── css/
-│   │   └── td-core-theme.css   # Base tokens and layout system
+│   │   └── td-core-theme.css   # Base tokens, layout system, accent opacity utilities
 │   ├── js/
-│   │   ├── td-core-api.js      # The JSON Loader and Bridge API
+│   │   ├── td-core-api.js      # The JSON Loader, Schema Discovery, and Bridge API
 │   │   ├── td-transitions.js   # 15 Page Transition effects
 │   │   └── td-backgrounds.js   # 6 Background rendering types
 │   ├── components/             # Pre-built Component Library (CSS/JS)
+│   │   ├── _components.css     # Master import file (auto-loads all below)
+│   │   ├── td-hero.css         # Hero section layout
+│   │   ├── td-content-card.css # Glassmorphic info card
+│   │   ├── td-stat-counter.*   # Animated count-up stats (CSS + JS)
+│   │   ├── td-btn-group.css    # Button group layout
+│   │   ├── td-image-gallery.css# Responsive image grid
+│   │   ├── td-navbar.css       # Sticky navigation bar
+│   │   ├── td-tab-panel.*      # Tabbed content switcher (CSS + JS)
+│   │   ├── td-accordion.*      # Collapsible sections (CSS + JS)
+│   │   ├── td-progress.*       # Animated progress bar (CSS + JS)
+│   │   ├── td-quote.css        # Styled blockquote
+│   │   ├── td-logo-grid.css    # Partner/sponsor logo grid
+│   │   ├── td-timeline.css     # Vertical timeline
+│   │   ├── td-divider.css      # Section separator with optional label
+│   │   ├── td-footer.css       # Bottom bar for credits/branding
+│   │   ├── td-qr-code.css      # Styled QR code container
+│   │   ├── td-video-player.*   # Touch-optimized video player (CSS + JS)
+│   │   ├── td-attract-loop.*   # Screen saver overlay (CSS + JS)
+│   │   ├── td-lang-switcher.*  # Language selector pills (CSS + JS)
+│   │   └── td-toast.*          # Notification system (CSS + JS)
 │   └── cursor/                 # Visual TouchDesigner cursor module
 ├── pages/
 │   ├── start_page/             # Start page (hero + enter button)
 │   ├── page_one/               # Content page (stats, cards, nav)
 │   └── end_page/               # Thank you page (hero + restart)
-└── td_python/                  # TouchDesigner Python extensions
-    ├── panel_ext.py            # Page-level auto-parameter bridge
-    ├── master_ext.py           # Global settings bridge
-    └── CALLBACK_WIRING_GUIDE.py # TD callback snippets
+├── td_python/                  # TouchDesigner Python extensions
+│   ├── bootstrap_ext.py        # Network builder & layout manager
+│   ├── panel_ext.py            # Page-level auto-parameter bridge
+│   ├── master_ext.py           # Global settings bridge
+│   ├── transition_ext.py       # Ping-pong transition chain manager
+│   └── analytics_ext.py        # Session tracking & CSV export
+└── .gitignore                  # Excludes CSV exports, TD temps, layout JSON
 ```
 
 ---
@@ -53,30 +77,39 @@ Every piece of the UI must use the component convention. This allows TouchDesign
 ```
 
 - `class="td-comp {component_name}"`: Required for transitions and styling.
-- `data-td-component`: Tells TD what this whole block is (e.g., `hero`, `stat-counter`).
+- `data-td-component`: Tells TD what this whole block is (e.g., `hero`, `stat-counter`, `video-player`).
 - `data-td-id`: The exact JSON key this element looks for. **Must be unique per page.**
 - `data-td-type`: The grouping for TouchDesigner (`headers`, `bodies`, `media`, `buttons`).
 
-### Available Pre-Built Components
-You can compose pages rapidly using these 12 available components (styles are auto-imported):
-1. `td-hero`
-2. `td-content-card`
-3. `td-stat-counter` (includes auto count-up JS)
-4. `td-btn-group`
-5. `td-image-gallery`
-6. `td-navbar`
-7. `td-tab-panel` (includes tab switching JS)
-8. `td-accordion` (includes open/close JS)
-9. `td-progress`
-10. `td-quote`
-11. `td-logo-grid`
-12. `td-timeline`
+### Available Pre-Built Components (19 total)
+
+| # | Component | Has JS? | Description |
+|---|-----------|---------|-------------|
+| 1 | `td-hero` | No | Full-width hero section with alignment variants |
+| 2 | `td-content-card` | No | Glassmorphic info panel with hover lift |
+| 3 | `td-stat-counter` | Yes | Animated count-up number display |
+| 4 | `td-btn-group` | No | Flexbox button container with layout variants |
+| 5 | `td-image-gallery` | No | Responsive grid with caption reveal on hover |
+| 6 | `td-navbar` | No | Sticky glassmorphic navigation bar |
+| 7 | `td-tab-panel` | Yes | Tabbed content switcher |
+| 8 | `td-accordion` | Yes | Collapsible sections with auto-close option |
+| 9 | `td-progress` | Yes | Animated progress bar with shine effect |
+| 10 | `td-quote` | No | Styled blockquote with decorative mark |
+| 11 | `td-logo-grid` | No | Greyscale-to-color logo grid |
+| 12 | `td-timeline` | No | Vertical left/right timeline |
+| 13 | `td-divider` | No | Section separator with optional center label |
+| 14 | `td-footer` | No | Bottom credits/branding bar |
+| 15 | `td-qr-code` | No | White-background QR code container |
+| 16 | `td-video-player` | Yes | Custom touch-optimized video player |
+| 17 | `td-attract-loop` | Yes | Fullscreen screen saver / attract mode |
+| 18 | `td-lang-switcher` | Yes | Multi-language pill selector |
+| 19 | `td-toast` | Yes | Stackable notification system |
 
 ---
 
 ## 3. The `master.json` Configuration
 
-The `core/master.json` file controls the entire look and feel of the app globally.
+The `core/master.json` file controls the entire look and feel globally. All settings are editable from TD Custom Parameters on the `web_UI` master COMP.
 
 ### Theme Colors
 ```json
@@ -113,198 +146,228 @@ Available types: `none`, `fade`, `slide-left`, `slide-right`, `slide-up`, `slide
 ```
 Available types: `solid`, `gradient`, `animated-gradient`, `image`, `video`, `particles`
 
-*Note: A page's `content.json` can define its own `"background"` block to override the master.*
+### Attract Loop (Screen Saver)
+```json
+"attractLoop": {
+    "enabled": true,
+    "type": "gradient",
+    "src": "",
+    "ctaText": "Touch to Begin",
+    "delay": 3,
+    "muted": true
+}
+```
+The attract loop activates after the idle timeout fires and the system resets to the home page. Types: `gradient` (animated CSS gradient) or `video` (fullscreen muted MP4). Dismissed on first touch/click.
+
+### Media (Global Audio/Video Settings)
+```json
+"media": {
+    "volume": 1.0,
+    "muted": false,
+    "autoplay": false
+}
+```
+These settings apply to all `td-video-player` instances across all pages.
+
+### Language
+```json
+"language": {
+    "active": "en",
+    "showSwitcher": true
+}
+```
+Controls the active language and whether the on-screen pill switcher is visible.
 
 ---
 
-## 4. How to Create a New Page
+## 4. Multi-Language (i18n) System
+
+Translations are stored per-page in `content.json` alongside the default content:
+
+```json
+{
+    "content": {
+        "title_1": "WELCOME",
+        "button_1": "ENTER"
+    },
+    "translations": {
+        "de": { "title_1": "WILLKOMMEN", "button_1": "EINTRETEN" },
+        "ja": { "title_1": "ようこそ", "button_1": "入る" }
+    },
+    "languages": ["en", "de", "ja"],
+    "positions": { ... }
+}
+```
+
+**Rules:**
+- `"content"` is always the default/English text (backwards compatible with existing projects).
+- `"translations"` is optional — if absent, i18n is disabled for that page.
+- `"languages"` drives the Language dropdown in TD and the on-screen switcher.
+- Missing translation key → falls back to the default `"content"` value.
+
+---
+
+## 5. How to Create a New Page
 
 1. Duplicate an existing folder in `pages/` (e.g., `start_page`).
 2. Rename the folder (e.g., `my_new_page`).
 3. Edit `index.html`:
    - Add `td-comp` elements inside the `.td-container`.
    - Give every text element a unique `data-td-id` and `data-td-type`.
-   - If using interactive components (stats, tabs, accordions), link their JS:
-     `<script src="../../core/components/td-stat-counter.js" defer></script>`
-4. Edit `content.json` — ensure the keys match your `data-td-id` attributes **exactly**. 
-   - **Key Dictionary Convention:** Use standard names like `title_1`, `title_2`, `main_text_1`, `value_1`, `button_1`, etc., so TouchDesigner generates perfectly formatted UI labels.
-5. In TouchDesigner, point your Web Render TOP to this folder (or use the Bootstrapper to do it automatically).
+   - If using interactive components, link their JS in `<head>`:
+     ```html
+     <script src="../../core/components/td-video-player.js"></script>
+     <script src="../../core/components/td-toast.js"></script>
+     ```
+4. Edit `content.json` — ensure the keys match your `data-td-id` attributes **exactly**.
+5. Add the page name to the `pages` list in your Bootstrap settings and click **Build**.
 
-### ⚠️ CRITICAL: content.json ↔ HTML Key Alignment
-
-The `data-td-id` attribute in HTML **must exactly match** the key in `content.json`.
-
-```html
-<!-- HTML -->
-<h1 data-td-id="main_text_1" data-td-type="bodies">Fallback</h1>
-```
-```json
-// content.json — key MUST be "main_text_1", NOT "text_one"
-"content": {
-    "main_text_1": "The actual text..."
-}
-```
-
-If these don't match, the text will show the HTML fallback value and TouchDesigner won't be able to control it.
-
----
-
-## 5. Script Loading Rules
-
-### ⚠️ CAUTION: Never Load Scripts Twice
-
-Each HTML page should load scripts **once** using this exact pattern:
-
+### Script Loading Order
 ```html
 <head>
-    <!-- CSS first -->
+    <!-- 1. CSS -->
     <link rel="stylesheet" href="../../core/css/td-core-theme.css">
     <link rel="stylesheet" href="../../core/cursor/td-cursor.css">
     <link rel="stylesheet" href="your-page-style.css">
-    
-    <!-- JS with defer (loads after DOM, executes in order) -->
-    <script src="../../core/js/td-transitions.js" defer></script>
-    <script src="../../core/js/td-backgrounds.js" defer></script>
-    <script src="../../core/js/td-core-api.js" defer></script>
+
+    <!-- 2. Core JS (order matters: transitions & backgrounds before core-api) -->
+    <script src="../../core/js/td-transitions.js"></script>
+    <script src="../../core/js/td-backgrounds.js"></script>
+
+    <!-- 3. Component JS (before core-api so they're available at boot) -->
+    <script src="../../core/components/td-attract-loop.js"></script>
+    <script src="../../core/components/td-lang-switcher.js"></script>
+    <script src="../../core/components/td-toast.js"></script>
+    <script src="../../core/components/td-video-player.js"></script>
+
+    <!-- 4. Core API (MUST be last — runs boot sequence) -->
+    <script src="../../core/js/td-core-api.js"></script>
 </head>
 <body>
     <!-- ... your content ... -->
-    
-    <!-- Only cursor.js at the bottom (it needs its own DOMContentLoaded) -->
     <script src="../../core/cursor/td-cursor.js"></script>
 </body>
 ```
 
-**Do NOT** add `td-core-api.js` twice (once in `<head>` with defer AND once in `<body>`). This causes the boot sequence to run twice, sending duplicate schemas to TouchDesigner.
-
 ---
 
-## 6. TouchDesigner Setup Guide
+## 6. TouchDesigner Architecture
 
 ### The Bootstrapper Workflow (Recommended)
 
-To completely set up the TouchDesigner project, you no longer need to wire callbacks manually.
-
-1. Create a fresh Container COMP in the root of your project and name it `WebUI_Bootstrap`.
-2. Drop `bootstrap_ext.py` onto it to set it as an extension.
+1. Create a fresh Container COMP and name it `WebUI_Bootstrap`.
+2. Set `bootstrap_ext.py` as its extension.
 3. Set the `Projectpath` custom parameter to your WEB Template folder.
 4. Click the **Build** pulse button.
-
-**What happens next?**
-The bootstrapper automatically:
-- Scans your `/pages/` directory for folders containing an `index.html`.
-- Creates the `web_UI` Master COMP and wires `master_ext.py`.
-- Creates the shared `ws_bridge` WebSocket server inside the master.
-- Creates individual `web_{page_name}` Panel COMPs for every page it found.
-- Wires `panel_ext.py` to each panel, creates the Web Render TOP, and builds the CHOP interaction chains.
-- Creates the `execute1` startup script to register all panels.
 
 ### COMP Architecture
 ```text
 /project1/
 ├── WebUI_Bootstrap (Container COMP)     ← The Bootstrapper Tool
 │   ├── Extension: bootstrap_ext.py
-│   └── Custom Pars: Projectpath, Build, Rebuild, Status
+│   └── Custom Pars: Projectpath, Build, Rebuild, SaveLayout
 │
 ├── web_UI (Container COMP)              ← The Master
 │   ├── Extension: master_ext.py
-│   └── ws_callbacks (Text DAT)          ← Routes WebSocket messages
+│   ├── ws_bridge (WebSocket DAT)        ← WebSocket server (port 9980)
+│   ├── ws_callbacks (Text DAT)          ← Routes incoming messages to panels
+│   └── Custom Par Pages: Theme Colors, Theme Typography, Cursor,
+│         Scrollbar, Transition, Background, Attract Loop, Media, Language
 │
-├── button_execute (DAT Execute)         ← GLOBAL Button Press Handler
-├── Web_Output (Switch TOP)              ← GLOBAL Render Output
-├── execute1 (Execute DAT)               ← Startup Initialization Script
+├── analytics (Container COMP)           ← Session Analytics
+│   ├── Extension: analytics_ext.py
+│   └── CSV export → {project}/analytical_data/
+│
+├── transition_0 (Container COMP)        ← Ping-pong Transition Chain
+│   ├── Extension: transition_ext.py
+│   ├── Idle timeout & auto-reset logic
+│   └── Inputs wired from page Web Render TOPs
+│
+├── execute1 (Execute DAT)               ← Startup Script
 │
 ├── web_start_page (Container COMP)      ← Panel for start_page
 │   ├── Extension: panel_ext.py
-│   ├── web_page_path (Web Render TOP)
-│   ├── button_event_data (Table DAT)    ← Stores last button press info
-│   ├── out_buttons (Out DAT)            ← Pink output connector
-│   └── out1 (Out TOP)                   ← Purple output connector
+│   ├── web_start_page (Web Render TOP)
+│   ├── out1 (Out TOP)                   ← Output connector
+│   └── Custom Par Pages: Page Content, Element Position, Page Animations
 │
 └── web_page_one (Container COMP)        ← Panel for page_one
     └── (same internals as above)
 ```
 
-### Manual Setup / Internals
+### The Element Position System
 
-If you prefer to build the network manually or need to debug:
+Instead of showing X/Y sliders for every element simultaneously, the UI uses a clean dropdown approach:
 
-**1. WebSocket Routing (ws_callbacks)**
-All pages connect to `ws://localhost:9980`. When a page sends a message, `td-core-api.js` automatically prefixes it with the page ID (e.g., `start_page|schema:{...}`). The master COMP receives this and calls `op('web_start_page').ext.WebUIPanelExt.OnCefQuery()`.
-
-**2. Startup Script (execute1)**
-All Web Render TOPs must be registered with the master so they receive global broadcast updates (like theme changes).
-```python
-def onStart():
-    master = op('web_UI')
-    if master and hasattr(master.ext, 'WebUIMasterExt'):
-        master.ext.WebUIMasterExt.BuildParameters()
-        
-        # Register panels
-        for comp in parent().findChildren(type=containerCOMP, depth=1):
-            if comp.name.startswith('web_') and comp.name != 'web_UI':
-                webtop_name = comp.par.Webrendertop.eval()
-                webtop = comp.op(webtop_name)
-                if webtop:
-                    master.ext.WebUIMasterExt.RegisterWebRenderTop(webtop.path)
-                    
-        master.ext.WebUIMasterExt.PushAllToWeb()
-```
+1. Select a panel COMP and go to the **Element Position** parameter page.
+2. Use the **Target Element** dropdown to select which element to transform.
+3. Adjust **Position X**, **Position Y**, **Rotation** (degrees), and **Scale** (0.1–3.0).
+4. Changes are saved to `content.json` and pushed live to the web page.
 
 ---
 
-## 7. Global Button & Navigation System
+## 7. New Components: Usage Examples
 
-Navigation and button clicks use a centralized, wire-free **Table DAT** architecture.
-
-### Flow
+### QR Code
+```html
+<div class="td-comp td-qr-code" data-td-component="qr-code" data-td-id="qr_1">
+    <img data-td-id="qr_image_1" data-td-type="media"
+         src="../../assets/qr-code.svg" alt="QR Code">
+    <p data-td-id="qr_label_1" data-td-type="bodies">Scan for more info</p>
+</div>
 ```
-User clicks button → JS sends WebSocket message → Panel updates Table DAT → Global DAT Execute fires → TD switches pages
+TD auto-discovers `qr_image_1` (media param) and `qr_label_1` (text param). Upload your SVG to `assets/`.
+
+### Video Player
+```html
+<div class="td-comp td-video-player" data-td-component="video-player" data-td-id="demo_video">
+    <video data-td-id="video_src_1" data-td-type="media"
+           src="../../assets/demo.mp4" playsinline></video>
+</div>
+```
+Custom controls are auto-generated. Global volume/mute is on the master COMP's **Media** page.
+
+### Divider
+```html
+<div class="td-divider"><span data-td-id="section_label" data-td-type="bodies">Section</span></div>
+<div class="td-divider td-divider--glow"></div>  <!-- Glowing line, no text -->
 ```
 
-### How It Works
-1. A web page button calls `window.TDUI.buttonPressed(this)`. It reads its `data-td-id` and `data-td-action`.
-   - Actions can be `"pulse"` or `"page:page_name"`.
-2. Inside TouchDesigner, the panel receives the WebSocket message and instantly writes a single row to its internal `button_event_data` Table DAT.
-   - The row contains: `button_id`, `action`, `target_page`, and the calculated `page_index`.
-3. The global `button_execute` DAT Execute script (created automatically by the Bootstrapper) listens to ALL `out_buttons` DATs across the project using the wildcard `web_*/out_buttons`.
-4. When `button_execute` triggers:
-   - If the action is `page`, it automatically tells the global `Web_Output` Switch TOP to change its index to the correct `page_index`.
-   - If the action is `pulse`, you can add your own custom logic to the `button_execute` script to handle it!
-
-### UI Coordinate Management (Clean Parameter Dropdowns)
-Instead of a massively cluttered parameter window showing X/Y coordinates for every single element simultaneously, the UI uses a clean dropdown approach:
-- Select a web panel component and go to the **Text** parameter page.
-- At the bottom, beneath the visual divider line, use the **Target Element (Pos)** dropdown to select which element you want to move.
-- Adjust the **X Coordinate** and **Y Coordinate** sliders beneath it. 
-- The sliders dynamically update to show the current position of whatever element you selected, and moving them instantly saves the new position to `content.json`.
+### Toast Notifications (from JS or TD)
+```javascript
+window.TDUI.showToast("Settings saved!", "success", 3000);
+window.TDUI.showToast("Connection lost", "error", 0); // Persistent
+```
+TD can push toasts via WebSocket: `toast:success:Your message here`
 
 ---
 
 ## 8. Common Pitfalls & Cautions
 
 ### ⚠️ content.json Keys Must Match HTML
-If you rename a `data-td-id` in HTML, you **must** update the corresponding key in `content.json` and `positions` block. Mismatched keys silently fail — the fallback text shows instead.
+If you rename a `data-td-id` in HTML, you **must** update the corresponding key in `content.json`. Mismatched keys silently fail — the fallback text shows instead.
 
 ### ⚠️ Do Not Edit JSON While TD Is Running
-The Python extensions read/write JSON files. If you edit `content.json` or `master.json` in a text editor while TouchDesigner is running, your changes may be overwritten on the next parameter change in TD. Always edit through TD's Custom Parameters.
+The Python extensions read/write JSON files. If you edit `content.json` or `master.json` in a text editor while TouchDesigner is running, your changes may be overwritten. Always edit through TD's Custom Parameters.
 
 ### ⚠️ Schema Only Fires on Page Load
-The `getSchema()` function runs once when the HTML page finishes loading. If you dynamically add components via JavaScript after boot, call `window.TDUI.getSchema()` manually — or press `Refresh()` in the Panel extension.
+The `getSchema()` function runs once when the HTML page finishes loading. If you dynamically add components, call `window.TDUI.getSchema()` manually.
 
 ### ⚠️ Web Render TOP URL Must Use Forward Slashes
-When setting the URL in TouchDesigner, always use forward slashes (`/`), even on Windows. The `OnPageChanged()` method handles this automatically, but if you set URLs manually, use:
-```python
-web.par.url = "C:/Users/sarpa/Desktop/WEB Template/pages/start_page/index.html"
-```
+Always use forward slashes (`/`) in paths, even on Windows.
 
 ### ⚠️ Particle Background Performance
-The particle system uses `requestAnimationFrame` with a canvas. For more than 100 particles with `connected: true` (line drawing), expect significant CPU usage. Keep particle count under 80 for smooth 60FPS.
+Keep particle count under 80 for smooth 60FPS. `connected: true` with >100 particles causes significant CPU usage.
 
-### ⚠️ Cursor Module Requires Explicit interactMouse
-The custom cursor only works when you send `interactMouse(u, v)` from a Panel CHOP → CHOP Execute. It does not work from standard mouse input inside TD — you must route through the Panel CHOP.
+### ⚠️ Hardcoded Colors Will Break Theming
+Never use raw color values like `rgba(0, 161, 155, 0.3)`. Use the accent opacity utility variables:
+```css
+var(--td-accent-primary-10)  /* 10% opacity */
+var(--td-accent-primary-20)  /* 20% opacity */
+var(--td-accent-primary-30)  /* 30% opacity */
+var(--td-accent-primary-50)  /* 50% opacity */
+```
 
 ### Testing Locally
-Due to CORS security, `fetch()`ing JSON files via the `file://` protocol fails in modern browsers.
-- **In TouchDesigner**: Works fine natively (CEF renderer).
-- **In Chrome (Local)**: The `td-core-api.js` has a fallback `XMLHttpRequest` loader, but for best results, run `npx serve .` in the project root.
+- **In TouchDesigner**: Works natively via the CEF renderer.
+- **In Chrome**: Run `npx serve .` in the project root to avoid CORS issues with `fetch()`.

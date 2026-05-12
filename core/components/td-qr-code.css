@@ -1,0 +1,34 @@
+/**
+ * ============================================================================
+ * Component: QR Code
+ * ============================================================================
+ * Styled container for a user-uploaded QR code SVG/PNG.
+ * Uses white background for scanner contrast.
+ */
+
+.td-qr-code {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1rem;
+    padding: clamp(1rem, 3vw, 2rem);
+}
+
+.td-qr-code img {
+    width: clamp(150px, 20vw, 280px);
+    height: auto;
+    background: #fff;
+    padding: clamp(12px, 2vw, 20px);
+    border-radius: 16px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3),
+                0 0 20px var(--td-accent-primary-20);
+}
+
+.td-qr-code p {
+    font-family: var(--td-font-heading);
+    font-size: clamp(0.8rem, 1.2vw + 0.5rem, 1.1rem);
+    color: var(--td-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    text-align: center;
+}

@@ -507,6 +507,30 @@ class WebUIPanelExt:
                     par_y[0].clampMin = False
                     par_y[0].clampMax = False
 
+                par_rot = pos_page.appendFloat(
+                    'Elementrotation',
+                    label='Rotation'
+                )
+                if len(par_rot) > 0:
+                    par_rot[0].default = float(first_pos.get('rotation', 0))
+                    par_rot[0].val = float(first_pos.get('rotation', 0))
+                    par_rot[0].min = -360
+                    par_rot[0].max = 360
+                    par_rot[0].clampMin = False
+                    par_rot[0].clampMax = False
+
+                par_sc = pos_page.appendFloat(
+                    'Elementscale',
+                    label='Scale'
+                )
+                if len(par_sc) > 0:
+                    par_sc[0].default = float(first_pos.get('scale', 1))
+                    par_sc[0].val = float(first_pos.get('scale', 1))
+                    par_sc[0].min = 0.1
+                    par_sc[0].max = 3.0
+                    par_sc[0].clampMin = True
+                    par_sc[0].clampMax = False
+
             # ==================== PAGE ANIMATIONS ======================= #
             animations_page = self.ownerComp.appendCustomPage('Page Animations')
             anim_data = data.get('animations', {})
@@ -664,9 +688,9 @@ class WebUIPanelExt:
             self._writePageJson(data)
 
         # ----- POSITION parameters → setPositions() ----- #
-        elif page in ('element position',) or par_name in ('Targetelement', 'Elementposx', 'Elementposy'):
+        elif page in ('element position',) or par_name in ('Targetelement', 'Elementposx', 'Elementposy', 'Elementrotation', 'Elementscale'):
             if par_name == 'Targetelement':
-                # User changed the dropdown selection. Load its coordinates into the slider.
+                # User changed the dropdown selection. Load its coordinates into the sliders.
                 data = self._readPageJson()
                 pos_data = data.get('positions', {})
                 elem_id = new_value
@@ -678,12 +702,16 @@ class WebUIPanelExt:
                         self.ownerComp.par.Elementposx.val = float(pos.get('x', 0))
                     if hasattr(self.ownerComp.par, 'Elementposy'):
                         self.ownerComp.par.Elementposy.val = float(pos.get('y', 0))
+                    if hasattr(self.ownerComp.par, 'Elementrotation'):
+                        self.ownerComp.par.Elementrotation.val = float(pos.get('rotation', 0))
+                    if hasattr(self.ownerComp.par, 'Elementscale'):
+                        self.ownerComp.par.Elementscale.val = float(pos.get('scale', 1))
                 finally:
                     self._suppress_callbacks = False
                 return
 
-            elif par_name in ('Elementposx', 'Elementposy'):
-                # User is moving the shared position slider.
+            elif par_name in ('Elementposx', 'Elementposy', 'Elementrotation', 'Elementscale'):
+                # User is moving a position/rotation/scale slider.
                 if not hasattr(self.ownerComp.par, 'Targetelement'):
                     return
                 elem_id = self.ownerComp.par.Targetelement.eval()
@@ -691,10 +719,12 @@ class WebUIPanelExt:
                 try:
                     val_x = self.ownerComp.par.Elementposx.eval()
                     val_y = self.ownerComp.par.Elementposy.eval()
+                    val_rot = self.ownerComp.par.Elementrotation.eval() if hasattr(self.ownerComp.par, 'Elementrotation') else 0
+                    val_sc = self.ownerComp.par.Elementscale.eval() if hasattr(self.ownerComp.par, 'Elementscale') else 1
                 except Exception:
                     return
                 
-                pos = {'x': float(val_x), 'y': float(val_y)}
+                pos = {'x': float(val_x), 'y': float(val_y), 'rotation': float(val_rot), 'scale': float(val_sc)}
                 payload = json.dumps({elem_id: pos})
                 self._execJS(f"window.TDUI.setPositions({payload})")
                 

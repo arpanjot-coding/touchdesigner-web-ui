@@ -1,0 +1,96 @@
+/**
+ * ============================================================================
+ * Component: Attract Loop (Screen Saver)
+ * ============================================================================
+ * Fullscreen overlay that plays after idle timeout to attract passers-by.
+ * Supports video (muted, looping) and animated CSS gradient modes.
+ * Dismissed on first touch/click → returns to home page.
+ */
+
+/* Overlay container */
+.td-attract-loop {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    z-index: 9998;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.8s ease;
+    background: var(--td-bg-base);
+    cursor: pointer;
+}
+
+.td-attract-loop.active {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Video mode */
+.td-attract-loop video {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+/* Gradient mode — animated full-screen gradient */
+.td-attract-loop .td-attract-gradient {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: linear-gradient(
+        135deg,
+        var(--td-bg-base) 0%,
+        var(--td-accent-secondary) 50%,
+        var(--td-bg-base) 100%
+    );
+    background-size: 400% 400%;
+    animation: attractGradientShift 8s ease infinite;
+}
+
+@keyframes attractGradientShift {
+    0%   { background-position: 0% 50%; }
+    50%  { background-position: 100% 50%; }
+    100% { background-position: 0% 50%; }
+}
+
+/* Dark vignette overlay for video readability */
+.td-attract-loop .td-attract-vignette {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(0,0,0,0.7) 100%);
+    pointer-events: none;
+}
+
+/* CTA text */
+.td-attract-cta {
+    position: relative;
+    z-index: 2;
+    font-family: var(--td-font-heading);
+    font-size: clamp(1.5rem, 3vw + 1rem, 3rem);
+    color: var(--td-text-primary);
+    text-transform: uppercase;
+    letter-spacing: 4px;
+    text-shadow: 0 0 20px var(--td-accent-primary-50);
+    animation: attractPulse 2s ease-in-out infinite;
+    margin-top: auto;
+    margin-bottom: 15vh;
+}
+
+@keyframes attractPulse {
+    0%, 100% { opacity: 0.6; transform: scale(1); }
+    50%      { opacity: 1;   transform: scale(1.05); }
+}

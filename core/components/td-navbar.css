@@ -55,7 +55,7 @@
 .td-nav-link:hover,
 .td-nav-link.active {
     color: var(--td-accent-primary);
-    text-shadow: 0 0 10px rgba(0, 161, 155, 0.5);
+    text-shadow: 0 0 10px var(--td-accent-primary-50);
 }
 
 /* Responsive adjustments for smaller screens */

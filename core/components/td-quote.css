@@ -8,7 +8,7 @@
     margin: 2rem 0;
     padding: clamp(1rem, 3vw, 2rem) clamp(1rem, 4vw, 3rem);
     border-left: 4px solid var(--td-accent-primary);
-    background: linear-gradient(90deg, rgba(0, 161, 155, 0.1) 0%, transparent 100%);
+    background: linear-gradient(90deg, var(--td-accent-primary-10) 0%, transparent 100%);
     border-radius: 0 12px 12px 0;
     position: relative;
 }
@@ -20,7 +20,7 @@
     left: 10px;
     font-family: var(--td-font-heading);
     font-size: clamp(3rem, 6vw, 6rem);
-    color: rgba(0, 161, 155, 0.2);
+    color: var(--td-accent-primary-20);
     line-height: 1;
 }
 

@@ -134,6 +134,24 @@ window.TDUI = {
             if (window.TDBackgrounds) {
                 window.TDBackgrounds.init(masterData ? masterData.background : null, localData.background);
             }
+
+            // Store i18n data for language switching
+            this._defaultContent = localData.content || {};
+            this._translations = localData.translations || {};
+            this._languages = localData.languages || [];
+
+            // Init Language Switcher
+            if (window.TDLangSwitcher && this._languages.length > 1) {
+                var showSwitcher = masterData && masterData.language ? masterData.language.showSwitcher !== false : true;
+                window.TDLangSwitcher.init(this._languages, this._translations, this._defaultContent, showSwitcher);
+            }
+
+            // Init Video Player with global media settings
+            if (window.TDVideoPlayer && masterData && masterData.media) {
+                window.TDVideoPlayer.init(masterData.media);
+            } else if (window.TDVideoPlayer) {
+                window.TDVideoPlayer.init();
+            }
             
             // Save settings for schema
             this._currentMasterData = masterData || {};
@@ -158,7 +176,8 @@ window.TDUI = {
             components: [],
             elements: { headers: [], bodies: [], media: [], buttons: [] },
             transition: this._currentMasterData?.transition || {},
-            background: this._currentMasterData?.background || {}
+            background: this._currentMasterData?.background || {},
+            languages: this._languages || []
         };
         
         // Find components
@@ -220,17 +239,20 @@ window.TDUI = {
 
     /**
      * 4. DYNAMIC POSITIONING
-     * Uses CSS transforms to move elements around the screen freely.
+     * Uses CSS transforms to move, rotate, and scale elements freely.
      * This avoids breaking the CSS Grid/Flexbox layouts.
-     * @param {Object} positionData - e.g., {"main_title": {"x": 50, "y": 0}}
+     * @param {Object} positionData - e.g., {"main_title": {"x": 50, "y": 0, "rotation": 5, "scale": 1.2}}
      */
     setPositions: function(positionData) {
         for (const [id, pos] of Object.entries(positionData)) {
             const safeId = id.replace(/"/g, '\\"');
             const el = document.querySelector(`[data-td-id="${safeId}"]`);
             if (el) {
-                // Apply transform (Removing forced inline-block to prevent shattering CSS Grids)
-                el.style.transform = `translate(${pos.x}px, ${pos.y}px)`;
+                const x = pos.x || 0;
+                const y = pos.y || 0;
+                const rot = pos.rotation || 0;
+                const sc = pos.scale || 1;
+                el.style.transform = `translate(${x}px, ${y}px) rotate(${rot}deg) scale(${sc})`;
             }
         }
     },
@@ -329,6 +351,40 @@ window.TDUI = {
                     body { scrollbar-width: none !important; -ms-overflow-style: none !important; }
                 `;
             }
+        }
+
+        // Init Attract Loop
+        if (masterData.attractLoop && window.TDAttractLoop) {
+            window.TDAttractLoop.init(masterData.attractLoop);
+        }
+    },
+
+    /**
+     * 7b. LANGUAGE SWITCHING
+     * Swaps all DOM elements to the target language's content.
+     * Falls back to default content for missing keys.
+     * @param {string} code - Language code, e.g. "de"
+     */
+    switchLanguage: function(code) {
+        if (window.TDLangSwitcher) {
+            window.TDLangSwitcher.switchTo(code);
+        } else {
+            // Direct switch without UI
+            var langContent = this._translations ? this._translations[code] : {};
+            var merged = Object.assign({}, this._defaultContent || {}, langContent || {});
+            this.setContent(merged);
+        }
+    },
+
+    /**
+     * 7c. TOAST NOTIFICATION SHORTCUT
+     * @param {string} message - Text to display
+     * @param {string} type - 'success', 'error', 'warning', 'info'
+     * @param {number} duration - Auto-dismiss in ms (default 3000)
+     */
+    showToast: function(message, type, duration) {
+        if (window.TDToast) {
+            window.TDToast.show(message, type, duration);
         }
     },
     

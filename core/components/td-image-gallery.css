@@ -22,7 +22,7 @@
 
 .td-gallery-item:hover {
     transform: scale(1.02);
-    box-shadow: 0 8px 24px rgba(0, 161, 155, 0.3);
+    box-shadow: 0 8px 24px var(--td-accent-primary-30);
     border-color: var(--td-accent-primary);
 }
 

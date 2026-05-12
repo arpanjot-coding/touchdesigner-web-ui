@@ -1,0 +1,57 @@
+/**
+ * ============================================================================
+ * Component: Divider / Section Separator
+ * ============================================================================
+ */
+
+.td-divider {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 1.5rem;
+    margin: clamp(1.5rem, 4vh, 3rem) 0;
+}
+
+.td-divider::before,
+.td-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        var(--td-accent-secondary),
+        transparent
+    );
+}
+
+/* Divider with center label */
+.td-divider span {
+    font-family: var(--td-font-heading);
+    font-size: 0.8rem;
+    color: var(--td-accent-secondary);
+    text-transform: uppercase;
+    letter-spacing: 2px;
+    white-space: nowrap;
+}
+
+/* Simple line (no text) */
+.td-divider.td-divider--plain::before {
+    display: block;
+}
+.td-divider.td-divider--plain::after {
+    display: none;
+}
+
+/* Accent glow variant */
+.td-divider.td-divider--glow::before,
+.td-divider.td-divider--glow::after {
+    height: 2px;
+    background: linear-gradient(
+        90deg,
+        transparent,
+        var(--td-accent-primary),
+        transparent
+    );
+    box-shadow: 0 0 8px var(--td-accent-primary-30);
+}

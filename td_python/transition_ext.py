@@ -261,6 +261,7 @@ class WebUITransitionExt:
                 self._wirePanel(0, page)
                 self._wirePanel(1, page)
                 self._active_page = page
+                self._claimBackgroundTop()
                 self._applyBlend(0.0)
                 self._updateActivePage()
                 self._updateStatus(f"Forced to: {page}")
@@ -343,6 +344,7 @@ class WebUITransitionExt:
     def _startTransition(self, target_page):
         self._transitioning = True
         self._target_page   = target_page
+        self._claimBackgroundTop()
         self._updateStatus(f"{self._active_page} → {target_page}")
 
         # Track page change in analytics
@@ -588,6 +590,28 @@ class WebUITransitionExt:
     # ------------------------------------------------------------------ #
     #  HELPERS
     # ------------------------------------------------------------------ #
+
+    def _claimBackgroundTop(self):
+        """Sets the parent container's Background TOP to this transition's
+        internal out1 TOP.  Uses the path './<comp_name>/out1' so par.top
+        always references an actual TOP operator, not a Container COMP.
+
+        Called from _startTransition() and ForcePage() only — NOT from
+        SetNavMap() to avoid a race condition where every transition
+        tries to claim on startup and the last one wins."""
+        try:
+            parent = self.comp.parent()
+            target = f'./{self.comp.name}/out1'
+            current = ''
+            try:
+                current = parent.par.top.eval()
+            except:
+                pass
+            if current != target:
+                parent.par.top = target
+                print(f"[Transition] Background TOP → {target}")
+        except Exception as e:
+            print(f"[Transition] Could not claim Background TOP: {e}")
 
     def _updateStatus(self, msg):
         try:

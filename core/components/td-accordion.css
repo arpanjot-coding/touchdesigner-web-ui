@@ -31,7 +31,7 @@
 }
 
 .td-accordion-header:hover {
-    background: rgba(0, 161, 155, 0.1);
+    background: var(--td-accent-primary-10);
 }
 
 .td-accordion-icon {
@@ -53,7 +53,6 @@
 }
 
 .td-accordion-item.active .td-accordion-content {
-    max-height: 5000px; /* Large safe value for expanded content */
+    /* max-height set dynamically by td-accordion.js via scrollHeight */
     padding: 0 1.5rem 1.5rem 1.5rem;
-    will-change: max-height;
 }

@@ -1,0 +1,93 @@
+/**
+ * ============================================================================
+ * Component: Toast Notifications
+ * ============================================================================
+ */
+
+/* Container anchored to top-right of viewport */
+.td-toast-container {
+    position: fixed;
+    top: 24px;
+    right: 24px;
+    z-index: 10000;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    pointer-events: none;
+    max-width: min(400px, 90vw);
+}
+
+/* Individual toast */
+.td-toast {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 20px;
+    border-radius: 12px;
+    background: var(--td-bg-surface);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid var(--td-accent-secondary);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+    color: var(--td-text-primary);
+    font-family: var(--td-font-body);
+    font-size: 0.9rem;
+    pointer-events: auto;
+    animation: toastSlideIn 0.3s ease forwards;
+    transform: translateX(100%);
+    opacity: 0;
+}
+
+.td-toast.removing {
+    animation: toastSlideOut 0.3s ease forwards;
+}
+
+/* Type variants */
+.td-toast.td-toast--success {
+    border-color: #00C853;
+}
+.td-toast.td-toast--success .td-toast-icon {
+    color: #00C853;
+}
+
+.td-toast.td-toast--error {
+    border-color: #FF5252;
+}
+.td-toast.td-toast--error .td-toast-icon {
+    color: #FF5252;
+}
+
+.td-toast.td-toast--warning {
+    border-color: #FFD740;
+}
+.td-toast.td-toast--warning .td-toast-icon {
+    color: #FFD740;
+}
+
+.td-toast.td-toast--info {
+    border-color: var(--td-accent-primary);
+}
+.td-toast.td-toast--info .td-toast-icon {
+    color: var(--td-accent-primary);
+}
+
+.td-toast-icon {
+    font-size: 1.3rem;
+    flex-shrink: 0;
+}
+
+.td-toast-message {
+    flex: 1;
+    line-height: 1.4;
+}
+
+/* Animations */
+@keyframes toastSlideIn {
+    from { transform: translateX(100%); opacity: 0; }
+    to   { transform: translateX(0);    opacity: 1; }
+}
+
+@keyframes toastSlideOut {
+    from { transform: translateX(0);    opacity: 1; }
+    to   { transform: translateX(100%); opacity: 0; }
+}

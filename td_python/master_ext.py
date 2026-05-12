@@ -485,6 +485,84 @@ class WebUIMasterExt:
                     par[0].min = 1
                     par[0].max = 200
 
+            # =================== ATTRACT LOOP ========================== #
+            attract = data.get('attractLoop', {})
+            if attract or True:  # Always create page with defaults
+                page = self.ownerComp.appendCustomPage('Attract Loop')
+
+                par = page.appendToggle('Attractenabled', label='Enabled')
+                if len(par) > 0:
+                    par[0].default = int(attract.get('enabled', True))
+                    par[0].val = int(attract.get('enabled', True))
+
+                attract_types = ['gradient', 'video', 'none']
+                par = page.appendMenu('Attracttype', label='Type')
+                if len(par) > 0:
+                    par[0].menuNames = attract_types
+                    par[0].menuLabels = [t.title() for t in attract_types]
+                    current = attract.get('type', 'gradient')
+                    par[0].default = current
+                    par[0].val = current
+
+                par = page.appendStr('Attractsrc', label='Video Source')
+                if len(par) > 0:
+                    par[0].default = attract.get('src', '')
+                    par[0].val = attract.get('src', '')
+
+                par = page.appendStr('Attractcta', label='CTA Text')
+                if len(par) > 0:
+                    par[0].default = attract.get('ctaText', 'Touch to Begin')
+                    par[0].val = attract.get('ctaText', 'Touch to Begin')
+
+                par = page.appendInt('Attractdelay', label='Delay (sec)')
+                if len(par) > 0:
+                    par[0].default = int(attract.get('delay', 3))
+                    par[0].val = int(attract.get('delay', 3))
+                    par[0].min = 0
+                    par[0].max = 30
+
+                par = page.appendToggle('Attractmuted', label='Mute Video')
+                if len(par) > 0:
+                    par[0].default = int(attract.get('muted', True))
+                    par[0].val = int(attract.get('muted', True))
+
+            # ====================== MEDIA ============================== #
+            media = data.get('media', {})
+            if media or True:
+                page = self.ownerComp.appendCustomPage('Media')
+
+                par = page.appendFloat('Mediavolume', label='Master Volume')
+                if len(par) > 0:
+                    par[0].default = float(media.get('volume', 1.0))
+                    par[0].val = float(media.get('volume', 1.0))
+                    par[0].min = 0.0
+                    par[0].max = 1.0
+
+                par = page.appendToggle('Mediamuted', label='Mute All')
+                if len(par) > 0:
+                    par[0].default = int(media.get('muted', False))
+                    par[0].val = int(media.get('muted', False))
+
+                par = page.appendToggle('Mediaautoplay', label='Auto-Play Videos')
+                if len(par) > 0:
+                    par[0].default = int(media.get('autoplay', False))
+                    par[0].val = int(media.get('autoplay', False))
+
+            # ==================== LANGUAGE ============================= #
+            language = data.get('language', {})
+            if language or True:
+                page = self.ownerComp.appendCustomPage('Language')
+
+                par = page.appendStr('Languageactive', label='Active Language')
+                if len(par) > 0:
+                    par[0].default = language.get('active', 'en')
+                    par[0].val = language.get('active', 'en')
+
+                par = page.appendToggle('Langshowswitcher', label='Show Switcher')
+                if len(par) > 0:
+                    par[0].default = int(language.get('showSwitcher', True))
+                    par[0].val = int(language.get('showSwitcher', True))
+
             print(f"[WebUI Master] Parameters built from master.json.")
 
         finally:
@@ -728,6 +806,55 @@ class WebUIMasterExt:
             bg_payload = json.dumps(bg)
             self._execJSAll(f"window.TDBackgrounds.init({bg_payload}, null)")
 
+        # ----- ATTRACT LOOP ----- #
+        elif page_name == 'attract loop':
+            attract = data.setdefault('attractLoop', {})
+            if par_name == 'Attractenabled':
+                attract['enabled'] = bool(new_value)
+            elif par_name == 'Attracttype':
+                attract['type'] = str(new_value)
+            elif par_name == 'Attractsrc':
+                attract['src'] = str(new_value)
+            elif par_name == 'Attractcta':
+                attract['ctaText'] = str(new_value)
+            elif par_name == 'Attractdelay':
+                attract['delay'] = int(new_value)
+            elif par_name == 'Attractmuted':
+                attract['muted'] = bool(new_value)
+
+            self._writeMasterJson(data)
+            attract_payload = json.dumps(attract)
+            self._execJSAll(f"window.TDAttractLoop.init({attract_payload})")
+
+        # ----- MEDIA ----- #
+        elif page_name == 'media':
+            media = data.setdefault('media', {})
+            if par_name == 'Mediavolume':
+                media['volume'] = float(new_value)
+                self._writeMasterJson(data)
+                self._execJSAll(f"window.TDVideoPlayer.setVolume({float(new_value)})")
+            elif par_name == 'Mediamuted':
+                media['muted'] = bool(new_value)
+                self._writeMasterJson(data)
+                muted_str = 'true' if bool(new_value) else 'false'
+                self._execJSAll(f"window.TDVideoPlayer.setMuted({muted_str})")
+            elif par_name == 'Mediaautoplay':
+                media['autoplay'] = bool(new_value)
+                self._writeMasterJson(data)
+
+        # ----- LANGUAGE ----- #
+        elif page_name == 'language':
+            language = data.setdefault('language', {})
+            if par_name == 'Languageactive':
+                lang_code = str(new_value).strip()
+                language['active'] = lang_code
+                self._writeMasterJson(data)
+                safe_lang = json.dumps(lang_code)  # Properly escapes quotes
+                self._execJSAll(f"window.TDUI.switchLanguage({safe_lang})")
+            elif par_name == 'Langshowswitcher':
+                language['showSwitcher'] = bool(new_value)
+                self._writeMasterJson(data)
+
     # ------------------------------------------------------------------ #
     #   PUSH ALL SETTINGS TO WEB (Full refresh)
     # ------------------------------------------------------------------ #
@@ -746,7 +873,7 @@ class WebUIMasterExt:
             payload = json.dumps(data['theme'])
             self._execJSAll(f"window.TDUI.setTheme({payload})")
 
-        # Global settings (cursor, scrollbar)
+        # Global settings (cursor, scrollbar, attract loop)
         master_payload = json.dumps(data)
         self._execJSAll(f"window.TDUI.applyGlobalSettings({master_payload})")
 
@@ -759,5 +886,17 @@ class WebUIMasterExt:
         if data.get('background'):
             payload = json.dumps(data['background'])
             self._execJSAll(f"window.TDBackgrounds.init({payload}, null)")
+
+        # Media (video player global settings)
+        if data.get('media'):
+            vol = data['media'].get('volume', 1.0)
+            muted = 'true' if data['media'].get('muted', False) else 'false'
+            self._execJSAll(f"window.TDVideoPlayer.setVolume({vol})")
+            self._execJSAll(f"window.TDVideoPlayer.setMuted({muted})")
+
+        # Language
+        if data.get('language', {}).get('active'):
+            lang = json.dumps(data['language']['active'])
+            self._execJSAll(f"window.TDUI.switchLanguage({lang})")
 
         print("[WebUI Master] Full settings push complete.")

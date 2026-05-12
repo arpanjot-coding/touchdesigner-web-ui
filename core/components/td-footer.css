@@ -1,0 +1,54 @@
+/**
+ * ============================================================================
+ * Component: Footer
+ * ============================================================================
+ * Bottom bar for credits, branding, and copyright.
+ */
+
+.td-footer {
+    width: 100%;
+    padding: clamp(1rem, 2vh, 1.5rem) clamp(1rem, 3vw, 2rem);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 1rem;
+    background: var(--td-bg-surface);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border-top: 1px solid var(--td-accent-secondary);
+    margin-top: auto;
+}
+
+.td-footer p,
+.td-footer span {
+    font-size: 0.8rem;
+    color: var(--td-text-secondary);
+}
+
+.td-footer a {
+    color: var(--td-accent-primary);
+    text-decoration: none;
+    transition: color 0.3s ease;
+}
+
+.td-footer a:hover {
+    color: var(--td-text-primary);
+    text-shadow: 0 0 8px var(--td-accent-primary-50);
+}
+
+/* Center variant */
+.td-footer[data-td-align="center"] {
+    justify-content: center;
+    text-align: center;
+}
+
+/* Logo in footer */
+.td-footer img {
+    height: clamp(16px, 2vw, 28px);
+    opacity: 0.6;
+    transition: opacity 0.3s ease;
+}
+
+.td-footer img:hover {
+    opacity: 1;
+}

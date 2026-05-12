@@ -615,17 +615,17 @@ class WebUIBootstrapExt:
             # 5. Create Touch Chain at project1 level (mouse + keyboard)
             self._createTouchChain()
 
-            # 6. Create web_output Null TOP and wire from transition
-            self._createWebOutput()
-
-            # 7. Create Analytics COMP (session tracking, CSV export)
+            # 6. Create Analytics COMP (session tracking, CSV export)
             self._createAnalyticsComp(project_path)
 
-            # 8. Enable viewers on all nodes so contents are visible
+            # 7. Enable viewers on all nodes so contents are visible
             self._enableViewers()
 
-            # 9. Restore saved layout positions (if any)
+            # 8. Restore saved layout positions (if any)
             self._restoreLayout()
+
+            # 9. Configure plugin container + project-level background
+            self._configurePluginContainer()
 
             self._updateStatus(
                 f"Success! {len(pages)} pages built in order: {' → '.join(pages)}"
@@ -698,54 +698,45 @@ class WebUIBootstrapExt:
         self.Build()
 
     # ------------------------------------------------------------------ #
-    #   WEB OUTPUT: Null TOP at project1 level
+    #   PLUGIN CONTAINER: Fill + project-level background
     # ------------------------------------------------------------------ #
 
-    def _createWebOutput(self):
+    def _configurePluginContainer(self):
+        """Configures the plugin container (the bootstrap's parent) as a
+        full-screen interactive panel, and sets the project-level
+        container's Background TOP to display it.
+
+        Display chain:
+          project1.par.top = './web_plugIn'
+            └─ web_plugIn.par.top = './transition_0/out1'  (set by transitions)
+                └─ transition_0/out1 = blended page output
         """
-        Creates a Null TOP called 'web_output' at the project1 level.
-        This is the final render output — wired from the transition COMP's
-        first output connector. The parent container (project1) uses this
-        as its Background TOP.
+        parent_comp = self.ownerComp.parent()        # e.g. web_plugIn
+        grandparent = parent_comp.parent()            # e.g. project1
 
-        Wiring is deferred 100 frames to ensure the transition COMP has
-        finished building its internal network.
-        """
-        parent_comp = self.ownerComp.parent()
+        if not grandparent:
+            # Bootstrap is at root level — no grandparent to configure
+            return
 
-        web_out = parent_comp.op('web_output')
-        if not web_out:
-            web_out = parent_comp.create(nullTOP, 'web_output')
-            # Position after the last transition in Row 2
-            num_pages = len(self._getEnabledPages())
-            last_trans_x = self.ownerComp.nodeX + 400 + ((num_pages - 1) * 400)
-            web_out.nodeX = last_trans_x + 200
-            web_out.nodeY = self.ownerComp.nodeY - 400
-            print("[WebUI Bootstrap] Created web_output (Null TOP)")
-
-        # Set the parent container's background to this Null TOP
+        # ── Set plugin container to Fill mode (interactive panel) ──
         try:
-            parent_comp.par.top = './web_output'
-            print("[WebUI Bootstrap] Set project1 Background TOP → ./web_output")
+            parent_comp.par.hmode = 1               # Horizontal: Fill
+            parent_comp.par.vmode = 1               # Vertical: Fill
+            parent_comp.par.sizefromwindow = True    # Size from Window
         except Exception as e:
-            print(f"[WebUI Bootstrap] Could not set Background TOP: {e}")
+            print(f"[WebUI Bootstrap] Plugin container layout warning: {e}")
 
-        # Deferred wiring: first transition output → web_output
-        first_trans = parent_comp.op('transition_0')
-        if first_trans:
-            trans_path = first_trans.path
-            out_path = web_out.path
-            wire_code = (
-                f"_trans = op('{trans_path}')\n"
-                f"_out   = op('{out_path}')\n"
-                f"if _trans and _out and _trans.outputConnectors:\n"
-                f"    try:\n"
-                f"        _out.inputConnectors[0].connect(_trans.outputConnectors[0])\n"
-                f"        print('[Bootstrap] web_output wired from transition_0')\n"
-                f"    except Exception as e:\n"
-                f"        print('[Bootstrap] web_output wire error: ' + str(e))\n"
-            )
-            run(wire_code, delayFrames=100, delayRef=parent_comp)
+        # ── Set project-level Background TOP → plugin container ──
+        try:
+            target = f'./{parent_comp.name}'
+            current = ''
+            try: current = grandparent.par.top.eval()
+            except: pass
+            if current != target:
+                grandparent.par.top = target
+                print(f"[WebUI Bootstrap] Project Background TOP → {target}")
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not set project Background TOP: {e}")
 
     # ------------------------------------------------------------------ #
     #   TOUCH CHAIN: Mouse + Keyboard at project1 level
@@ -777,16 +768,20 @@ class WebUIBootstrapExt:
                 panel_touch = parent_comp.create(panelCHOP, 'panel_touch')
                 panel_touch.nodeX = base_x
                 panel_touch.nodeY = base_y
-                # Blank component = monitor the COMP this node lives inside (project1)
-                try:
-                    panel_touch.par.select = 'insideu insidev lselect rollu'
-                except Exception:
-                    pass
                 print("[WebUI Bootstrap] Created panel_touch (Panel CHOP)")
             except Exception as e:
                 print(f"[WebUI Bootstrap] Could not create panel_touch: {e}")
 
-        # ── Select CHOP: rename lselect → select for clean Off-to-On/On-to-Off ──
+        # Always refresh Panel CHOP settings (channel toggles + viewer)
+        if panel_touch:
+            # Enable the specific channels we need via individual toggle pars
+            for ch_name in ('insideu', 'insidev', 'lselect', 'rollu'):
+                try: setattr(panel_touch.par, ch_name, True)
+                except: pass
+            try: panel_touch.viewer = True
+            except: pass
+
+        # ── Select CHOP: rename lselect → select for clean state tracking ──
         touch_filter = parent_comp.op('touch_filter')
         if not touch_filter and panel_touch:
             try:
@@ -794,14 +789,18 @@ class WebUIBootstrapExt:
                 touch_filter.nodeX = base_x + 200
                 touch_filter.nodeY = base_y
                 touch_filter.inputConnectors[0].connect(panel_touch)
-                try:
-                    touch_filter.par.channames = 'lselect insideu insidev rollu'
-                    touch_filter.par.renameto  = 'select insideu insidev rollu'
-                except Exception:
-                    pass
                 print("[WebUI Bootstrap] Created touch_filter (Select CHOP)")
             except Exception as e:
                 print(f"[WebUI Bootstrap] Could not create touch_filter: {e}")
+
+        # Always refresh Select CHOP settings
+        if touch_filter:
+            try:
+                touch_filter.par.channames = 'lselect insideu insidev rollu'
+                touch_filter.par.renameto  = 'select insideu insidev rollu'
+            except: pass
+            try: touch_filter.viewer = True
+            except: pass
 
         # ── Null CHOP: clean named output ──
         out_touch = parent_comp.op('out_touch')
@@ -816,6 +815,11 @@ class WebUIBootstrapExt:
             except Exception as e:
                 print(f"[WebUI Bootstrap] Could not create out_touch: {e}")
 
+        # Always refresh Null CHOP viewer
+        if out_touch:
+            try: out_touch.viewer = True
+            except: pass
+
         # ── CHOP Execute DAT: routes mouse to active Web Render TOP ──
         touch_exec = parent_comp.op('touch_exec')
         if not touch_exec:
@@ -823,63 +827,99 @@ class WebUIBootstrapExt:
                 touch_exec = parent_comp.create(chopexecuteDAT, 'touch_exec')
                 touch_exec.nodeX = base_x + 600
                 touch_exec.nodeY = base_y
-                _touch_code = (
-                    "# ── Centralised mouse router ──\n"
-                    "# Uses transition.GetActiveWebTop() to find the active Web Render TOP.\n"
-                    "# No sort logic — the transition extension handles page resolution.\n"
-                    "\n"
-                    "def _get_web_top():\n"
-                    "    trans = parent().op('transition_0')\n"
-                    "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                    "        return trans.ext.WebUITransitionExt.GetActiveWebTop()\n"
-                    "    return None\n"
-                    "\n"
-                    "def onValueChange(channel, sampleIndex, val, prev):\n"
-                    "    if channel.name in ('insideu', 'insidev'):\n"
-                    "        wt = _get_web_top()\n"
-                    "        if wt:\n"
-                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                    "                             op('out_touch')['insidev'][0], left=0)\n"
-                    "    elif channel.name == 'rollu':\n"
-                    "        wt = _get_web_top()\n"
-                    "        if wt and val != prev:\n"
-                    "            delta = int((val - prev) * 120)\n"
-                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                    "                             op('out_touch')['insidev'][0],\n"
-                    "                             left=0, wheel=delta)\n"
-                    "    return\n"
-                    "\n"
-                    "def onOffToOn(channel, sampleIndex, val, prev):\n"
-                    "    if channel.name == 'select':\n"
-                    "        wt = _get_web_top()\n"
-                    "        if wt:\n"
-                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                    "                             op('out_touch')['insidev'][0], left=1)\n"
-                    "    return\n"
-                    "\n"
-                    "def onOnToOff(channel, sampleIndex, val, prev):\n"
-                    "    if channel.name == 'select':\n"
-                    "        wt = _get_web_top()\n"
-                    "        if wt:\n"
-                    "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                    "                             op('out_touch')['insidev'][0], left=0)\n"
-                    "    return\n"
-                )
-                touch_exec.text = _touch_code
-                touch_exec.par.chop = 'out_touch'
-                for _flag in ('valuechange', 'offtoon', 'ontooff'):
-                    try:
-                        setattr(touch_exec.par, _flag, True)
-                    except Exception:
-                        pass
-                for _flag in ('whileon', 'whileoff'):
-                    try:
-                        setattr(touch_exec.par, _flag, False)
-                    except Exception:
-                        pass
                 print("[WebUI Bootstrap] Created touch_exec (CHOP Execute DAT)")
             except Exception as e:
                 print(f"[WebUI Bootstrap] Could not create touch_exec: {e}")
+
+        # Always update code + settings (fixes stale code from previous builds)
+        if touch_exec:
+            _touch_code = (
+                "# ── Centralised mouse router ──\n"
+                "# Routes mouse + clicks to the active Web Render TOP.\n"
+                "# Click state is tracked via onValueChange on the 'select' channel\n"
+                "# (most reliable — guaranteed to fire since mouse movement works).\n"
+                "\n"
+                "def _get_web_top():\n"
+                "    trans = parent().op('transition_0')\n"
+                "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                "        return trans.ext.WebUITransitionExt.GetActiveWebTop()\n"
+                "    return None\n"
+                "\n"
+                "def _reset_idle():\n"
+                "    trans = parent().op('transition_0')\n"
+                "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                "        trans.ext.WebUITransitionExt.ResetIdleTimer()\n"
+                "\n"
+                "def _get_click():\n"
+                "    '''Read current click state from the select channel.'''\n"
+                "    try:\n"
+                "        return int(op('out_touch')['select'][0])\n"
+                "    except:\n"
+                "        return 0\n"
+                "\n"
+                "def onValueChange(channel, sampleIndex, val, prev):\n"
+                "    if channel.name == 'select':\n"
+                "        # Click down (val=1) or click up (val=0)\n"
+                "        wt = _get_web_top()\n"
+                "        if wt:\n"
+                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                "                             op('out_touch')['insidev'][0],\n"
+                "                             left=int(val))\n"
+                "        if val:\n"
+                "            _reset_idle()\n"
+                "    elif channel.name in ('insideu', 'insidev'):\n"
+                "        wt = _get_web_top()\n"
+                "        if wt:\n"
+                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                "                             op('out_touch')['insidev'][0],\n"
+                "                             left=_get_click())\n"
+                "    elif channel.name == 'rollu':\n"
+                "        wt = _get_web_top()\n"
+                "        if wt and val != prev:\n"
+                "            delta = int((val - prev) * 120)\n"
+                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                "                             op('out_touch')['insidev'][0],\n"
+                "                             left=_get_click(), wheel=delta)\n"
+                "        _reset_idle()\n"
+                "    return\n"
+                "\n"
+                "# Backup callbacks — onValueChange handles clicks above,\n"
+                "# but these fire too if the offtoon/ontooff flags are set.\n"
+                "def onOffToOn(channel, sampleIndex, val, prev):\n"
+                "    if channel.name == 'select':\n"
+                "        wt = _get_web_top()\n"
+                "        if wt:\n"
+                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                "                             op('out_touch')['insidev'][0], left=1)\n"
+                "        _reset_idle()\n"
+                "    return\n"
+                "\n"
+                "def onOnToOff(channel, sampleIndex, val, prev):\n"
+                "    if channel.name == 'select':\n"
+                "        wt = _get_web_top()\n"
+                "        if wt:\n"
+                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
+                "                             op('out_touch')['insidev'][0], left=0)\n"
+                "    return\n"
+            )
+            touch_exec.text = _touch_code
+            # Set/refresh CHOP reference (try both parameter name variants)
+            try: touch_exec.par.chop = 'out_touch'
+            except: pass
+            try: touch_exec.par.chops = 'out_touch'
+            except: pass
+            # Enable all relevant callback flags
+            for _flag in ('valuechange', 'offtoon', 'ontooff'):
+                try:
+                    setattr(touch_exec.par, _flag, True)
+                except Exception:
+                    pass
+            for _flag in ('whileon', 'whileoff'):
+                try:
+                    setattr(touch_exec.par, _flag, False)
+                except Exception:
+                    pass
+            print("[WebUI Bootstrap] touch_exec code + settings refreshed.")
 
         # ── Keyboard In DAT: captures keyboard events ──
         key_in = parent_comp.op('key_in')
@@ -1120,14 +1160,6 @@ class WebUIBootstrapExt:
         panel.nodeX = self.ownerComp.nodeX + 400 + (len(existing_panels) * 400)
         panel.nodeY = self.ownerComp.nodeY
 
-        # ── Layout: Fill parent ──────────────────────────────────────
-        try:
-            panel.par.hmode = 1              # Horizontal Mode: Fill
-            panel.par.vmode = 1              # Vertical Mode: Fill
-            panel.par.sizefromwindow = True   # Size from Window
-        except Exception as e:
-            print(f"[WebUI Bootstrap] Layout param warning: {e}")
-
         # ── Extension: Inject panel_ext.py (synced to disk) ──────────
         ext_dat = panel.create(textDAT, 'panel_ext')
         ext_dat.nodeX = 0
@@ -1269,13 +1301,6 @@ class WebUIBootstrapExt:
             trans.nodeX = (page_i_x + page_i1_x) // 2
             trans.nodeY = self.ownerComp.nodeY - 400
 
-            try:
-                trans.par.hmode = 1
-                trans.par.vmode = 1
-                trans.par.sizefromwindow = True
-            except Exception:
-                pass
-
             # Inject transition_ext.py
             ext_dat = trans.create(textDAT, 'transition_ext')
             script_path = os.path.join(project_path, 'td_python', 'transition_ext.py')
@@ -1319,12 +1344,22 @@ class WebUIBootstrapExt:
             run(nav_code, delayFrames=40, delayRef=trans)
 
             trans.viewer = True
-            try: trans.display = True
-            except: pass
 
         arrow = ' \u2192 '
         chain_str = arrow.join(pages)
         print(f"[WebUI Bootstrap] Created {len(pages)-1} transition(s): {chain_str}")
+
+        # ── Set initial Background TOP on parent container ──
+        # Deferred to frame 50 so transition_0's internal out1 TOP
+        # has been created by Build() (which runs at frame 15).
+        parent_path = parent_comp.path
+        init_bg_code = (
+            f"_p = op('{parent_path}')\n"
+            f"if _p:\n"
+            f"    _p.par.top = './transition_0/out1'\n"
+            f"    print('[Bootstrap] Background TOP \u2192 ./transition_0/out1')\n"
+        )
+        run(init_bg_code, delayFrames=50, delayRef=parent_comp)
 
     # ------------------------------------------------------------------ #
     #   ANALYTICS COMP

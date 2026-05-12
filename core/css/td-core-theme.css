@@ -53,6 +53,15 @@
     --td-bg-base: #050505;             /* The deepest background color of the canvas */
     --td-bg-surface: rgba(20, 20, 20, 0.7); /* The color of floating panels (supports alpha for glassmorphism) */
 
+    /* --- ACCENT OPACITY UTILITIES --- */
+    /* Use these instead of hardcoding rgba(0, 161, 155, x) so themes update correctly */
+    --td-accent-primary-10: color-mix(in srgb, var(--td-accent-primary) 10%, transparent);
+    --td-accent-primary-20: color-mix(in srgb, var(--td-accent-primary) 20%, transparent);
+    --td-accent-primary-30: color-mix(in srgb, var(--td-accent-primary) 30%, transparent);
+    --td-accent-primary-50: color-mix(in srgb, var(--td-accent-primary) 50%, transparent);
+    --td-white-05: rgba(255, 255, 255, 0.05);
+    --td-white-02: rgba(255, 255, 255, 0.02);
+
     /* --- TYPOGRAPHY SYSTEM --- */
     --td-font-heading: 'Orbitron', sans-serif; /* Display font for titles */
     --td-font-body: 'Inter', sans-serif;       /* Highly legible font for paragraphs */

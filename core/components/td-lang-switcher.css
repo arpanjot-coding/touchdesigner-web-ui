@@ -1,0 +1,51 @@
+/**
+ * ============================================================================
+ * Component: Language Switcher
+ * ============================================================================
+ * Horizontal pill-style language selector.
+ */
+
+.td-lang-switcher {
+    display: flex;
+    gap: 6px;
+    padding: 4px;
+    background: var(--td-bg-surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--td-accent-secondary);
+    border-radius: 50px;
+    z-index: 90;
+}
+
+/* Fixed position variant (add to page for persistent placement) */
+.td-lang-switcher.td-lang-fixed {
+    position: fixed;
+    top: 20px;
+    right: 20px;
+}
+
+.td-lang-btn {
+    padding: 8px 16px;
+    font-family: var(--td-font-heading);
+    font-size: 0.75rem;
+    color: var(--td-text-secondary);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    border: none;
+    background: transparent;
+    border-radius: 50px;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    white-space: nowrap;
+}
+
+.td-lang-btn:hover {
+    color: var(--td-text-primary);
+    background: var(--td-white-05);
+}
+
+.td-lang-btn.active {
+    color: var(--td-bg-base);
+    background: var(--td-accent-primary);
+    box-shadow: 0 0 10px var(--td-accent-primary-30);
+}

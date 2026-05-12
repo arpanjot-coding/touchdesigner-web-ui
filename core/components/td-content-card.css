@@ -24,7 +24,7 @@
 
 .td-content-card:hover {
     transform: translateY(-5px);
-    box-shadow: 0 12px 40px rgba(0, 161, 155, 0.2);
+    box-shadow: 0 12px 40px var(--td-accent-primary-20);
     border-color: var(--td-accent-primary);
 }
 

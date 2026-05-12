@@ -85,7 +85,7 @@
 .td-timeline-date {
     display: inline-block;
     padding: 4px 12px;
-    background: rgba(0, 161, 155, 0.2);
+    background: var(--td-accent-primary-20);
     color: var(--td-accent-primary);
     border-radius: 20px;
     font-family: var(--td-font-heading);

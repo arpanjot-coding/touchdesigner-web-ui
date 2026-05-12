@@ -20,16 +20,9 @@ Setting up your TouchDesigner network for the WebUI template is now completely a
    - **Promote Ext 1**: `On`
 6. Re-init extensions or pulse the re-init button.
 
-### Step 3: Add the Parameters
-1. Right click the component and select **Customize Component...**
-2. Add a new page called **`Settings`**.
-3. Add the following parameters:
-   - **`Projectpath`** (Type: `String`)
-   - **`Build`** (Type: `Pulse`)
-   - **`Rebuild`** (Type: `Pulse`)
-   - **`Status`** (Type: `String`)
+### Step 3: Build!
+The Bootstrapper auto-creates its own `Projectpath`, `Build`, `Rebuild`, and `SaveLayout` parameters — you don't need to add them manually.
 
-### Step 4: Build!
 1. Set the **`Projectpath`** parameter to the absolute path of your WEB Template folder (e.g., `C:/Users/sarpa/Desktop/WEB Template`). Use forward slashes!
 2. Click the **`Build`** pulse button.
 
@@ -37,17 +30,37 @@ Setting up your TouchDesigner network for the WebUI template is now completely a
 
 ## What Just Happened?
 
-If you check your network, the Bootstrapper just acted as a project CEO. It scanned your `/pages/` directory and automatically created:
+The Bootstrapper scanned your `/pages/` directory and automatically created:
 
-1. **`web_UI` (The Master)**: This component houses your global theme parameters, backgrounds, and the central WebSocket server.
-2. **`web_{page_name}` (The Panels)**: For every folder it found in `/pages/`, it created a dedicated panel. Each panel comes fully wired with a Web Render TOP, mouse interaction CHOPs, and dynamic parameter pages.
-3. **`execute1` (Startup Script)**: A script that runs every time TouchDesigner starts to register your panels with the master component.
+1. **`web_UI` (The Master)**: Global theme, cursor, scrollbar, transitions, backgrounds, attract loop, media, and language settings — all with auto-generated Custom Parameters.
+2. **`web_{page_name}` (The Panels)**: A dedicated panel for each page with a Web Render TOP, mouse interaction CHOPs, and dynamic parameter pages (Page Content, Element Position, Page Animations).
+3. **`transition_0` (Transition Chain)**: A ping-pong transition system connecting sequential page pairs. Handles page switching with animated transitions.
+4. **`analytics` (Session Tracker)**: Records session times, page durations, and drop-off points. Exports to CSV in `{project}/analytical_data/`.
+5. **`execute1` (Startup Script)**: Registers all panels with the master on project start.
 
-## Adding New Pages Later
+## Network Layout
 
-If you decide to duplicate a folder in `/pages/` to create a new page:
-1. Make your new folder in `/pages/`.
-2. Go back to your `WebUI_Bootstrap` component.
-3. Click the **`Rebuild`** pulse button. 
+Use the **Save Layout** pulse on the Bootstrap component to persist your node positions. They are restored on every Build/Rebuild so your network stays organized.
 
-It will safely delete the auto-generated network and rebuild it from scratch, instantly incorporating your new page.
+## Adding New Pages
+
+1. Create a new folder in `/pages/` with `index.html` and `content.json`.
+2. Click the **`Rebuild`** pulse button on the Bootstrap component.
+
+It will safely rebuild the network from scratch, incorporating your new page and extending the transition chain.
+
+## Adding Translations
+
+To enable multi-language for a page, add `translations` and `languages` to its `content.json`:
+
+```json
+{
+    "content": { "title_1": "Welcome", "button_1": "Enter" },
+    "translations": {
+        "de": { "title_1": "Willkommen", "button_1": "Eintreten" }
+    },
+    "languages": ["en", "de"]
+}
+```
+
+The language switcher appears automatically. Change the active language from the **Language** page on the `web_UI` master COMP.

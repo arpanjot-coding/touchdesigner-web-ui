@@ -45,12 +45,12 @@ window.TDStatCounter = {
             
             const currentNum = easeProgress * (end - start) + start;
             
-            obj.innerHTML = (isFloat ? currentNum.toFixed(1) : Math.floor(currentNum)) + suffix;
+            obj.textContent = (isFloat ? currentNum.toFixed(1) : Math.floor(currentNum)) + suffix;
             
             if (progress < 1) {
                 window.requestAnimationFrame(step);
             } else {
-                obj.innerHTML = end + suffix; // Ensure exact final value
+                obj.textContent = end + suffix; // Ensure exact final value
             }
         };
         
