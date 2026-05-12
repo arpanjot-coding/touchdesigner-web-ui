@@ -1,0 +1,25 @@
+# ============================================
+# TouchDesigner Web UI Template — .gitignore
+# ============================================
+
+# ── Analytical Data (CSV exports from booth sessions) ──
+analytical_data/
+
+# ── TouchDesigner generated files ──
+*.toe.dir/
+Backup/
+*.lck
+
+# ── OS files ──
+Thumbs.db
+.DS_Store
+Desktop.ini
+
+# ── Node layout (user-specific TD positions) ──
+td_python/node_layout.json
+
+# ── IDE / Editor ──
+.vscode/
+.idea/
+*.pyc
+__pycache__/

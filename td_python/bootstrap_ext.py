@@ -22,6 +22,7 @@ HOW TO USE:
 """
 
 import os
+import json
 
 class WebUIBootstrapExt:
 
@@ -74,6 +75,7 @@ class WebUIBootstrapExt:
         if b: b[0].startSection = True
         s.appendPulse('Rebuild', label='Rebuild')
         s.appendPulse('Scanpages', label='Scan Pages')
+        s.appendPulse('Savelayout', label='Save Layout')
 
         # Section: Status
         st = s.appendStr('Status', label='Status')[0]
@@ -245,7 +247,7 @@ class WebUIBootstrapExt:
 
             try:
                 par_exec.par.op = self.ownerComp.path
-                par_exec.par.pars = 'Build Rebuild Scanpages'
+                par_exec.par.pars = 'Build Rebuild Scanpages Savelayout'
                 par_exec.par.pulse = True
             except Exception:
                 pass
@@ -258,6 +260,8 @@ class WebUIBootstrapExt:
             self.Rebuild()
         elif par.name == 'Scanpages':
             self.ScanPages()
+        elif par.name == 'Savelayout':
+            self.SaveLayout()
         elif par.name == 'Pmoveup':
             self._onMoveUp()
         elif par.name == 'Pmovedown':
@@ -620,6 +624,9 @@ class WebUIBootstrapExt:
             # 8. Enable viewers on all nodes so contents are visible
             self._enableViewers()
 
+            # 9. Restore saved layout positions (if any)
+            self._restoreLayout()
+
             self._updateStatus(
                 f"Success! {len(pages)} pages built in order: {' → '.join(pages)}"
             )
@@ -709,8 +716,11 @@ class WebUIBootstrapExt:
         web_out = parent_comp.op('web_output')
         if not web_out:
             web_out = parent_comp.create(nullTOP, 'web_output')
-            web_out.nodeX = self.ownerComp.nodeX + 900
-            web_out.nodeY = self.ownerComp.nodeY - 300
+            # Position after the last transition in Row 2
+            num_pages = len(self._getEnabledPages())
+            last_trans_x = self.ownerComp.nodeX + 400 + ((num_pages - 1) * 400)
+            web_out.nodeX = last_trans_x + 200
+            web_out.nodeY = self.ownerComp.nodeY - 400
             print("[WebUI Bootstrap] Created web_output (Null TOP)")
 
         # Set the parent container's background to this Null TOP
@@ -756,8 +766,9 @@ class WebUIBootstrapExt:
           key_exec      — DAT Execute (routes keyboard to active Web Render TOP)
         """
         parent_comp = self.ownerComp.parent()
-        base_x = self.ownerComp.nodeX + 1100
-        base_y = self.ownerComp.nodeY
+        # Row 3: Touch chain below transitions
+        base_x = self.ownerComp.nodeX + 400
+        base_y = self.ownerComp.nodeY - 700
 
         # ── Panel CHOP: captures mouse UV + click from project1 ──
         panel_touch = parent_comp.op('panel_touch')
@@ -952,6 +963,84 @@ class WebUIBootstrapExt:
         print(f"[WebUI Bootstrap] Enabled viewers on {count} nodes.")
 
     # ------------------------------------------------------------------ #
+    #   LAYOUT: Save & Restore node positions
+    # ------------------------------------------------------------------ #
+
+    def _getLayoutPath(self):
+        """Returns the path to the layout JSON file."""
+        project_path = self.ownerComp.par.Projectpath.eval()
+        if project_path:
+            return os.path.join(project_path, 'td_python', 'node_layout.json')
+        return None
+
+    def SaveLayout(self):
+        """Reads all node positions from the parent network and saves to JSON.
+        Arrange your nodes in TouchDesigner, then press Save Layout to persist."""
+        parent_comp = self.ownerComp.parent()
+        layout_path = self._getLayoutPath()
+        if not layout_path:
+            self._updateStatus("Error: No Projectpath set.")
+            return
+
+        layout = {}
+
+        # Save the bootstrap position itself
+        layout[self.ownerComp.name] = {
+            'x': self.ownerComp.nodeX,
+            'y': self.ownerComp.nodeY
+        }
+
+        # Save all children at depth=1 (the nodes we create)
+        for child in parent_comp.children:
+            layout[child.name] = {
+                'x': child.nodeX,
+                'y': child.nodeY
+            }
+
+        try:
+            with open(layout_path, 'w', encoding='utf-8') as f:
+                json.dump(layout, f, indent=2)
+            count = len(layout)
+            self._updateStatus(f"Layout saved! ({count} nodes → node_layout.json)")
+            print(f"[WebUI Bootstrap] Saved {count} node positions to {layout_path}")
+        except Exception as e:
+            self._updateStatus(f"Save layout error: {e}")
+
+    def _restoreLayout(self):
+        """Restores node positions from the saved JSON file (if it exists).
+        Called automatically at the end of Build()."""
+        layout_path = self._getLayoutPath()
+        if not layout_path or not os.path.exists(layout_path):
+            return  # No saved layout — keep calculated positions
+
+        try:
+            with open(layout_path, 'r', encoding='utf-8') as f:
+                layout = json.load(f)
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not read layout: {e}")
+            return
+
+        parent_comp = self.ownerComp.parent()
+        restored = 0
+
+        for child in parent_comp.children:
+            if child.name in layout:
+                pos = layout[child.name]
+                child.nodeX = pos['x']
+                child.nodeY = pos['y']
+                restored += 1
+
+        # Restore bootstrap position too
+        if self.ownerComp.name in layout:
+            pos = layout[self.ownerComp.name]
+            self.ownerComp.nodeX = pos['x']
+            self.ownerComp.nodeY = pos['y']
+            restored += 1
+
+        if restored > 0:
+            print(f"[WebUI Bootstrap] Restored {restored} node positions from layout.")
+
+    # ------------------------------------------------------------------ #
     #   INTERNAL: CREATE OPERATORS
     # ------------------------------------------------------------------ #
 
@@ -965,8 +1054,8 @@ class WebUIBootstrapExt:
             return
 
         master = parent_comp.create(containerCOMP, 'web_UI')
-        master.nodeX = self.ownerComp.nodeX + 350
-        master.nodeY = self.ownerComp.nodeY + 200
+        master.nodeX = self.ownerComp.nodeX + 400
+        master.nodeY = self.ownerComp.nodeY + 300
 
         # Inject master_ext.py as a Text DAT and sync it to the file on disk
         ext_dat = master.create(textDAT, 'master_ext')
@@ -1020,15 +1109,16 @@ class WebUIBootstrapExt:
             print(f"[WebUI Bootstrap] Panel '{panel_name}' already exists. Skipping.")
             return
 
-        # Count existing panels for vertical stacking
+        # Count existing panels for horizontal positioning
         existing_panels = [
             c for c in parent_comp.findChildren(type=containerCOMP, depth=1)
             if c.name.startswith('web_') and c.name != 'web_UI'
         ]
 
         panel = parent_comp.create(containerCOMP, panel_name)
-        panel.nodeX = self.ownerComp.nodeX + 350
-        panel.nodeY = self.ownerComp.nodeY - (len(existing_panels) * 250)
+        # Row 1: Pages laid out horizontally, spaced 400px apart
+        panel.nodeX = self.ownerComp.nodeX + 400 + (len(existing_panels) * 400)
+        panel.nodeY = self.ownerComp.nodeY
 
         # ── Layout: Fill parent ──────────────────────────────────────
         try:
@@ -1114,8 +1204,9 @@ class WebUIBootstrapExt:
             return
 
         startup = parent_comp.create(executeDAT, 'execute1')
-        startup.nodeX = self.ownerComp.nodeX + 700
-        startup.nodeY = self.ownerComp.nodeY
+        # Utility row: next to web_UI
+        startup.nodeX = self.ownerComp.nodeX + 800
+        startup.nodeY = self.ownerComp.nodeY + 300
 
         code = (
             "def onStart():\n"
@@ -1155,8 +1246,7 @@ class WebUIBootstrapExt:
             print("[WebUI Bootstrap] Only 1 page — no transitions needed.")
             return
 
-        base_x = self.ownerComp.nodeX + 700
-        base_y = self.ownerComp.nodeY - 300
+        # (positions are calculated per-transition below)
 
         for i in range(len(pages) - 1):
             current_page = pages[i]
@@ -1170,8 +1260,14 @@ class WebUIBootstrapExt:
 
             # Create transition COMP
             trans = parent_comp.create(containerCOMP, trans_name)
-            trans.nodeX = base_x + (i * 350)
-            trans.nodeY = base_y
+
+            # Position: Row 2, centered between page[i] and page[i+1]
+            # Pages are at X = bootstrap.X + 400 + (page_index * 400)
+            # So transition_i sits at X midpoint of page[i] and page[i+1]
+            page_i_x = self.ownerComp.nodeX + 400 + (i * 400)
+            page_i1_x = page_i_x + 400
+            trans.nodeX = (page_i_x + page_i1_x) // 2
+            trans.nodeY = self.ownerComp.nodeY - 400
 
             try:
                 trans.par.hmode = 1
@@ -1241,8 +1337,8 @@ class WebUIBootstrapExt:
         analytics = parent_comp.op('analytics')
         if not analytics:
             analytics = parent_comp.create(containerCOMP, 'analytics')
-            analytics.nodeX = self.ownerComp.nodeX + 700
-            analytics.nodeY = self.ownerComp.nodeY + 200
+            analytics.nodeX = self.ownerComp.nodeX + 800
+            analytics.nodeY = self.ownerComp.nodeY + 400
             print("[WebUI Bootstrap] Created analytics COMP")
 
         # Sync analytics_ext.py
@@ -1256,14 +1352,27 @@ class WebUIBootstrapExt:
             try:
                 ext_dat.par.file = script_path
                 ext_dat.par.syncfile = True
+                ext_dat.par.loadonstart = True
             except Exception as e:
                 print(f"[WebUI Bootstrap] analytics_ext sync error: {e}")
 
-        # Set extension
+        # Set extension (same pattern as master/panel COMPs)
         try:
-            analytics.par.extension1 = 'analytics_ext WebUIAnalyticsExt'
+            analytics.par.extension1 = "me.op('analytics_ext').module.WebUIAnalyticsExt(me)"
+            analytics.par.promoteextension1 = True
             analytics.par.reinitextensions.pulse()
         except Exception as e:
             print(f"[WebUI Bootstrap] Analytics extension error: {e}")
+
+        # Set export path to project_path/analytical_data (deferred so pars exist)
+        export_path = os.path.join(project_path, 'analytical_data')
+        analytics_path = analytics.path
+        run(
+            f"_a = op('{analytics_path}')\n"
+            f"if _a and hasattr(_a.par, 'Exportpath'):\n"
+            f"    _a.par.Exportpath = '{export_path.replace(chr(92), '/')}'\n"
+            f"    print('[WebUI Bootstrap] Analytics export path set.')\n",
+            delayFrames=20, delayRef=analytics
+        )
 
         print("[WebUI Bootstrap] Analytics COMP configured.")

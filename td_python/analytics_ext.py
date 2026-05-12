@@ -81,7 +81,7 @@ class WebUIAnalyticsExt:
             dash.nodeX = 0; dash.nodeY = -200
         self._refreshDashboard()
 
-        print("[Analytics] Setup complete. Export path: <project>/analytics/")
+        print("[Analytics] Setup complete. Export path: <project>/analytical_data/")
 
     # ------------------------------------------------------------------ #
     #   SESSION LIFECYCLE
@@ -229,9 +229,9 @@ class WebUIAnalyticsExt:
             if custom_path and custom_path.strip():
                 path = custom_path.strip()
             else:
-                path = os.path.join(project.folder, 'analytics')
+                path = os.path.join(project.folder, 'analytical_data')
         except:
-            path = os.path.join(project.folder, 'analytics')
+            path = os.path.join(project.folder, 'analytical_data')
 
         os.makedirs(path, exist_ok=True)
         return path
