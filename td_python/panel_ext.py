@@ -22,6 +22,7 @@ HOW IT WORKS:
 
 import json
 import os
+import td
 
 
 class WebUIPanelExt:
@@ -54,7 +55,7 @@ class WebUIPanelExt:
 
         Creates / wires (skips any that already exist):
           1. Web Render TOP       — detected automatically from children
-          2. webclient1 DAT       — cefQuery bridge: JS schema/button → OnCefQuery()
+          2. ws_bridge DAT        — WebSocket server (JS → OnCefQuery())
           3. parexec1 DAT         — routes parameter changes to onParValueChange()
           4. panel_interactions   — Panel CHOP: captures mouse UV from this COMP
           5. filter               — Filter CHOP: smooths the raw mouse data
@@ -84,51 +85,56 @@ class WebUIPanelExt:
         web_top_name = web_top.name
 
         # ================================================================= #
-        # STEP 2 — webclient1 DAT: cefQuery bridge JS → OnCefQuery()
+        # STEP 2 — ws_bridge DAT: WebSocket server for JS → OnCefQuery()
         # ================================================================= #
-        web_client = self._web_client_dat
-        if not web_client or not web_client.valid:
-            found = self.ownerComp.findChildren(type=webclientDAT, depth=1)
-            web_client = found[0] if found else None
+        found_ws = self.ownerComp.findChildren(type=td.websocketDAT, depth=1)
+        ws_bridge = found_ws[0] if found_ws else None
 
-        if not web_client:
+        if not ws_bridge:
             try:
-                web_client = self.ownerComp.create(webclientDAT, 'webclient1')
-                print("[WebUI Panel] Setup: webclient1 (Web Client DAT) created.")
+                ws_bridge = self.ownerComp.create(td.websocketDAT, 'ws_bridge')
+                ws_bridge.par.network = 'server' # set to server mode
+                ws_bridge.par.port = 9980
+                print("[WebUI Panel] Setup: ws_bridge (WebSocket DAT) created on port 9980.")
             except Exception as e:
-                print(f"[WebUI Panel] Setup: Could not create Web Client DAT: {e}")
+                print(f"[WebUI Panel] Setup: Could not create WebSocket DAT: {e}")
                 return False
 
-        self._web_client_dat = web_client
+        # Ensure we have the callbacks textDAT
+        found_cbs = self.ownerComp.findChildren(type=td.textDAT, name='ws_callbacks', depth=1)
+        ws_cbs = found_cbs[0] if found_cbs else None
 
-        _webclient_code = (
-            "def onQuery(webClientDAT, id, request, response):\n"
-            "    panel_comp = webClientDAT.parent()\n"
+        if not ws_cbs:
+            try:
+                ws_cbs = self.ownerComp.create(td.textDAT, 'ws_callbacks')
+                print("[WebUI Panel] Setup: ws_callbacks (Text DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create ws_callbacks DAT: {e}")
+                return False
+
+        _ws_code = (
+            "def onReceiveText(dat, rowIndex, message, bytes):\n"
+            "    panel_comp = dat.parent()\n"
             "    if hasattr(panel_comp.ext, 'WebUIPanelExt'):\n"
-            "        panel_comp.ext.WebUIPanelExt.OnCefQuery(request)\n"
-            "    response.default = True\n"
+            "        panel_comp.ext.WebUIPanelExt.OnCefQuery(message)\n"
             "    return\n"
         )
         try:
-            if 'OnCefQuery' not in (web_client.text or ''):
-                web_client.text = _webclient_code
-                print("[WebUI Panel] Setup: onQuery callback written.")
+            if 'onReceiveText' not in (ws_cbs.text or ''):
+                ws_cbs.text = _ws_code
+                print("[WebUI Panel] Setup: onReceiveText callback written.")
         except Exception as e:
-            print(f"[WebUI Panel] Setup: Could not write Web Client callback: {e}")
+            print(f"[WebUI Panel] Setup: Could not write WebSocket callback: {e}")
 
         try:
-            if web_client.inputConnectors:
-                conns = web_client.inputConnectors[0].connections
-                if not any(c.owner == web_top for c in conns):
-                    web_client.inputConnectors[0].connect(web_top)
-                    print(f"[WebUI Panel] Setup: webclient1 wired to '{web_top_name}'.")
+            ws_bridge.par.callbacks = ws_cbs.name
         except Exception as e:
-            print(f"[WebUI Panel] Setup: Wire failed (connect manually if needed): {e}")
-
+            print(f"[WebUI Panel] Setup: Could not assign callbacks to ws_bridge: {e}")
+            
         try:
-            for _pn in ('callbacks', 'Callbacks', 'dat', 'Dat'):
+            for _pn in ('dat', 'Dat'):
                 if hasattr(web_top.par, _pn):
-                    setattr(web_top.par, _pn, web_client.name)
+                    setattr(web_top.par, _pn, '') # Clear any erroneous webclient1 binding
                     break
         except Exception:
             pass
@@ -136,12 +142,12 @@ class WebUIPanelExt:
         # ================================================================= #
         # STEP 3 — parexec1 DAT: routes parameter changes to onParValueChange()
         # ================================================================= #
-        found_pe = self.ownerComp.findChildren(type=parameterexecuteDAT, depth=1)
+        found_pe = self.ownerComp.findChildren(type=td.parameterexecuteDAT, depth=1)
         par_exec = found_pe[0] if found_pe else None
 
         if not par_exec:
             try:
-                par_exec = self.ownerComp.create(parameterexecuteDAT, 'parexec1')
+                par_exec = self.ownerComp.create(td.parameterexecuteDAT, 'parexec1')
                 print("[WebUI Panel] Setup: parexec1 (Parameter Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create parexec1: {e}")
@@ -183,12 +189,12 @@ class WebUIPanelExt:
         # ================================================================= #
         # STEP 4 — panel_interactions (Panel CHOP): capture mouse UV
         # ================================================================= #
-        found_panel = self.ownerComp.findChildren(type=panelCHOP, depth=1)
+        found_panel = self.ownerComp.findChildren(type=td.panelCHOP, depth=1)
         panel_chop = found_panel[0] if found_panel else None
 
         if not panel_chop:
             try:
-                panel_chop = self.ownerComp.create(panelCHOP, 'panel_interactions')
+                panel_chop = self.ownerComp.create(td.panelCHOP, 'panel_interactions')
                 # TD API: par.component = which panel COMP to monitor
                 #         par.select = which panel values to output as channels
                 try:
@@ -206,12 +212,12 @@ class WebUIPanelExt:
         # ================================================================= #
         # STEP 5 — filter (Filter CHOP): smooth the raw mouse data
         # ================================================================= #
-        found_filter = self.ownerComp.findChildren(type=filterCHOP, depth=1)
+        found_filter = self.ownerComp.findChildren(type=td.filterCHOP, depth=1)
         filter_chop = found_filter[0] if found_filter else None
 
         if not filter_chop and panel_chop:
             try:
-                filter_chop = self.ownerComp.create(filterCHOP, 'filter')
+                filter_chop = self.ownerComp.create(td.filterCHOP, 'filter')
                 filter_chop.inputConnectors[0].connect(panel_chop)
                 print("[WebUI Panel] Setup: filter (Filter CHOP) created and wired.")
             except Exception as e:
@@ -235,12 +241,12 @@ class WebUIPanelExt:
         # ================================================================= #
         # STEP 7 — chopexec1 DAT: calls interactMouse() on the Web Render TOP
         # ================================================================= #
-        found_ce = self.ownerComp.findChildren(type=chopexecuteDAT, depth=1)
+        found_ce = self.ownerComp.findChildren(type=td.chopexecuteDAT, depth=1)
         chop_exec = found_ce[0] if found_ce else None
 
         if not chop_exec:
             try:
-                chop_exec = self.ownerComp.create(chopexecuteDAT, 'chopexec1')
+                chop_exec = self.ownerComp.create(td.chopexecuteDAT, 'chopexec1')
                 print("[WebUI Panel] Setup: chopexec1 (CHOP Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create chopexec1: {e}")
@@ -697,18 +703,17 @@ class WebUIPanelExt:
 
 
 
-    # ------------------------------------------------------------------ #
-    #   CEF QUERY HANDLER (Messages FROM the web page)
-    # ------------------------------------------------------------------ #
+    # ================================================================== #
+    #   WEBSOCKET QUERY HANDLER (Messages FROM the web page)
+    # ================================================================== #
 
     def OnCefQuery(self, request):
         """
-        Called when the Web Render TOP receives a cefQuery message from JavaScript.
+        Called when the WebSocket Server DAT receives a message from JavaScript.
         
-        IMPORTANT: Wire this up in the Web Client DAT's callbacks:
-          def onQuery(webClientDAT, id, request, response):
-              ext.WebUIPanelExt.OnCefQuery(request)
-              response.default = True
+        IMPORTANT: Wired automatically by Setup() in the ws_callbacks DAT:
+          def onReceiveText(dat, rowIndex, message, bytes):
+              dat.parent().ext.WebUIPanelExt.OnCefQuery(message)
         
         Expected messages:
           "schema:{...}"       → Auto-build parameters
@@ -762,7 +767,7 @@ class WebUIPanelExt:
                 print(f"[WebUI Panel] Accordion toggled: item={item_id}, open={is_open}")
 
         else:
-            print(f"[WebUI Panel] Unknown cefQuery: {request[:80]}")
+            print(f"[WebUI Panel] Unknown WS message: {request[:80]}")
 
 
 

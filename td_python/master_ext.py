@@ -25,6 +25,7 @@ Every change is:
 
 import json
 import os
+import td
 
 
 class WebUIMasterExt:
@@ -66,12 +67,12 @@ class WebUIMasterExt:
         the onValueChange/onPulse callbacks so parameter changes route
         into onParValueChange() automatically. No manual paste needed.
         """
-        found = self.ownerComp.findChildren(type=parameterexecuteDAT, depth=1)
+        found = self.ownerComp.findChildren(type=td.parameterexecuteDAT, depth=1)
         par_exec = found[0] if found else None
 
         if not par_exec:
             try:
-                par_exec = self.ownerComp.create(parameterexecuteDAT, 'parexec1')
+                par_exec = self.ownerComp.create(td.parameterexecuteDAT, 'parexec1')
                 print("[WebUI Master] Setup: parexec1 (Parameter Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Master] Setup: Could not create parexec1: {e}")

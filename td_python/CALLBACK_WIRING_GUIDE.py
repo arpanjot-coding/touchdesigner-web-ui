@@ -10,8 +10,8 @@ NETWORK LAYOUT:
   master_ext.py ──► web_UI COMP    (extension source file)
   panel_ext.py  ──► web_page COMP  (extension source file)
   ─────────────────────────────────────────────────────────────────
-  Both COMPs auto-create all internal operators (parexec1, webclient1,
-  CHOP chain, chopexec1) when you click Re-Init Extensions.
+  Both COMPs auto-create all internal operators (parexec1, ws_bridge,
+  ws_callbacks, CHOP chain, chopexec1) when you click Re-Init Extensions.
 ============================================================================
 
 
@@ -22,7 +22,7 @@ STEP 1 — web_UI COMP (Master: global theme, cursor, scrollbar, etc.)
        Ext 1 Object:  mod.master_ext.WebUIMasterExt(me)
        Ext 1 Name:    WebUIMasterExt
   3. Set Custom Parameters:
-       Projectpath → C:/Users/sarpa/Desktop/WEB Template
+       Projectpath (Str) → C:/Users/sarpa/Desktop/WEB Template
   4. Click Re-Init Extensions
 
   → Textport will show:
@@ -45,13 +45,14 @@ STEP 2 — web_page COMP (Panel: per-page content, positions, mouse)
        Ext 1 Object:  mod.panel_ext.WebUIPanelExt(me)
        Ext 1 Name:    WebUIPanelExt
   4. Set Custom Parameters:
-       Projectpath  → C:/Users/sarpa/Desktop/WEB Template
-       Selectpage   → start_page
-       Webrendertop → web_page_path  (name of your Web Render TOP)
+       Projectpath  (Str) → C:/Users/sarpa/Desktop/WEB Template
+       Selectpage   (Str) → start_page
+       Webrendertop (Str) → web_page_path  (name of your Web Render TOP)
   5. Click Re-Init Extensions
 
   → After ~5 frames, Setup() creates ALL of these inside web_page:
-      webclient1          (Web Client DAT    — cefQuery JS→TD bridge)
+      ws_bridge           (WebSocket DAT     — JS→TD communication server)
+      ws_callbacks        (Text DAT          — Routes messages to OnCefQuery)
       parexec1            (ParExec DAT       — parameter change routing)
       panel_interactions  (Panel CHOP        — mouse insideu/insidev/lselect)
       filter              (Filter CHOP       — smooth mouse data)
@@ -61,7 +62,7 @@ STEP 2 — web_page COMP (Panel: per-page content, positions, mouse)
   → Textport summary:
       [WebUI Panel] Setup complete:
         1. Web Render TOP : web_page_path
-        2. webclient1     : webclient1
+        2. ws_bridge      : ws_bridge (WebSocket Server)
         3. parexec1       : parexec1
         4. Panel CHOP     : panel_interactions
         5. Filter CHOP    : filter
@@ -113,7 +114,8 @@ SUMMARY — What you do vs what auto-creates
                          Transition, Background
 
   AUTO-CREATED by panel_ext.py:
-    webclient1 DAT       cefQuery bridge (JS→TD)
+    ws_bridge DAT        WebSocket server bridge (JS→TD)
+    ws_callbacks DAT     WebSocket callbacks
     parexec1 DAT         parameter change routing (inside web_page)
     panel_interactions   Panel CHOP (insideu, insidev, lselect)
     filter               Filter CHOP (mouse smoothing)

@@ -11,6 +11,57 @@
  */
 
 window.TDUI = {
+    // WebSocket Bridge State
+    _ws: null,
+    _wsConnected: false,
+    _wsQueue: [],
+    
+    /**
+     * Initialize WebSocket connection to TouchDesigner
+     */
+    initWebSocket: function() {
+        if (this._ws) return;
+        
+        const connect = () => {
+            this._ws = new WebSocket("ws://localhost:9980");
+            
+            this._ws.onopen = () => {
+                this._wsConnected = true;
+                console.log("TDUI: WebSocket connected to TouchDesigner.");
+                // Flush queued messages
+                while (this._wsQueue.length > 0) {
+                    this._ws.send(this._wsQueue.shift());
+                }
+            };
+            
+            this._ws.onclose = () => {
+                this._wsConnected = false;
+                this._ws = null;
+                // Reconnect loop (every 2 seconds)
+                setTimeout(connect, 2000);
+            };
+            
+            this._ws.onerror = (err) => {
+                // Silently handle errors, onclose will trigger reconnect
+            };
+        };
+        
+        connect();
+    },
+
+    /**
+     * Send a message to TouchDesigner via WebSocket
+     * @param {string} message 
+     */
+    sendToTD: function(message) {
+        if (this._wsConnected && this._ws) {
+            this._ws.send(message);
+        } else {
+            this._wsQueue.push(message);
+            // Fallback for older projects that might somehow still have cefQuery
+            if (window.cefQuery) window.cefQuery({ request: message });
+        }
+    },
     /**
      * 1. JSON CONTENT LOADER
      * Automatically called when the page boots up. It fetches the local
@@ -84,7 +135,7 @@ window.TDUI = {
      * 2. SCHEMA AUTO-DETECTION
      * Scans the current HTML document for elements containing `data-td-id`.
      * It groups them by their `data-td-type` (headers, bodies, media, buttons)
-     * and fires a message back to TouchDesigner using cefQuery.
+     * and fires a message back to TouchDesigner using the WebSocket bridge.
      * 
      * PURPOSE: Allows TouchDesigner to dynamically build its own Custom Parameters
      * UI based on whatever HTML file is currently loaded.
@@ -114,7 +165,7 @@ window.TDUI = {
             }
         });
         
-        if (window.cefQuery) window.cefQuery({ request: "schema:" + JSON.stringify(schema) });
+        this.sendToTD("schema:" + JSON.stringify(schema));
         return schema;
     },
 
@@ -251,18 +302,18 @@ window.TDUI = {
     
     /**
      * 8. BUTTON EVENT BRIDGE
-     * Reports button clicks back to TouchDesigner via cefQuery.
+     * Reports button clicks back to TouchDesigner via WebSocket.
      * TouchDesigner stays in full control — this just signals what was pressed.
      * 
      * Two modes (set via data-td-action attribute on the HTML element):
      *   - "pulse"          → Simple bool: "a button was pressed"
      *   - "page:page_name" → Sends the target page name back to TD
      * 
-     * cefQuery messages sent:
+     * WebSocket messages sent:
      *   - Pulse mode: "button:<button_id>:pulse"
      *   - Page mode:  "button:<button_id>:page:<page_name>"
      * 
-     * When running in a normal browser (no cefQuery), falls back to
+     * When running in a normal browser, falls back to
      * standard browser navigation for local dev/testing.
      * 
      * @param {HTMLElement} element - The button element that was clicked
@@ -271,20 +322,24 @@ window.TDUI = {
         const buttonId = element.getAttribute('data-td-id') || 'unknown';
         const action = element.getAttribute('data-td-action') || 'pulse';
 
-        if (window.cefQuery) {
-            // Inside TouchDesigner — report the event, don't navigate
-            const sendSignal = () => {
-                let message;
-                if (action.startsWith('page:')) {
-                    const pageName = action.substring(5);  // Strip "page:" prefix
-                    message = "button:" + buttonId + ":page:" + pageName;
-                } else {
-                    message = "button:" + buttonId + ":pulse";
-                }
-                window.cefQuery({ request: message });
-                console.log("TDUI: Button event sent to TD → " + message);
-            };
+        // Inside TouchDesigner — report the event, don't navigate
+        const sendSignal = () => {
+            let message;
+            if (action.startsWith('page:')) {
+                const pageName = action.substring(5);  // Strip "page:" prefix
+                message = "button:" + buttonId + ":page:" + pageName;
+            } else {
+                message = "button:" + buttonId + ":pulse";
+            }
+            this.sendToTD(message);
+            console.log("TDUI: Button event sent to TD → " + message);
+        };
 
+        // If we are in TouchDesigner (we'll assume TD if we are using the bridge or have TD UI)
+        // Actually, we should check if we want to run the TD transition logic
+        // We'll run the transition and send the signal regardless, because 
+        // local dev testing is handled below by reading URL protocol
+        if (window.location.protocol === "file:" || window.cefQuery) {
             // Play exit transition before sending signal (visual polish)
             if (window.TDTransitions) {
                 window.TDTransitions.exit(sendSignal);
@@ -292,7 +347,7 @@ window.TDUI = {
                 sendSignal();
             }
         } else {
-            // Normal browser (local dev/testing) — navigate if page mode
+            // Normal browser (local dev/testing HTTP server) — navigate if page mode
             if (action.startsWith('page:')) {
                 const pageName = action.substring(5);
                 const navUrl = '../' + pageName + '/index.html';
@@ -323,6 +378,11 @@ window.TDUI = {
  * auto-generating). This pattern checks readyState first.
  */
 (function _boot() {
+    // Initialize the WebSocket connection immediately
+    if (window.TDUI && window.TDUI.initWebSocket) {
+        window.TDUI.initWebSocket();
+    }
+
     if (document.readyState === 'loading') {
         // DOM not yet ready — register the event normally
         document.addEventListener('DOMContentLoaded', function() {

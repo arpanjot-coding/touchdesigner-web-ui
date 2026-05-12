@@ -191,7 +191,8 @@ Each HTML page should load scripts **once** using this exact pattern:
     ├── Extension: panel_ext.py → Class: WebUIPanelExt
     ├── Custom Pars: Projectpath (Str), Selectpage (Str), Webrendertop (Str)
     ├── webrender1 (Web Render TOP)
-    ├── webclient1 (Web Client DAT) — auto-created by webrender1
+    ├── ws_bridge (WebSocket DAT) — JS→TD bridge
+    ├── ws_callbacks (Text DAT) — routes WebSocket messages
     ├── panel1 (Panel CHOP) — captures mouse input
     ├── select1 (Select CHOP) — extracts insideu, insidev
     └── chopexec2 (CHOP Execute DAT) — sends interactMouse()
@@ -220,13 +221,12 @@ def onParValueChange(par, prev):
         par.owner.ext.WebUIPanelExt.onParValueChange(par, prev)
 ```
 
-**2. Web Client DAT — onQuery Callback:**
+**2. WebSocket DAT — onReceiveText Callback:**
 ```python
-def onQuery(webClientDAT, id, request, response):
-    panel_comp = webClientDAT.parent()
+def onReceiveText(dat, rowIndex, message, bytes):
+    panel_comp = dat.parent()
     if hasattr(panel_comp.ext, 'WebUIPanelExt'):
-        panel_comp.ext.WebUIPanelExt.OnCefQuery(request)
-    response.default = True
+        panel_comp.ext.WebUIPanelExt.OnCefQuery(message)
 ```
 
 **3. Master COMP — Parameter Callback:**
@@ -261,12 +261,12 @@ Navigation uses a **pulse-based handoff** instead of direct browser navigation.
 
 ### Flow
 ```
-User clicks button → JS sends cefQuery signal → TD receives pulse → TD navigates when ready
+User clicks button → JS sends WebSocket message → TD receives pulse → TD navigates when ready
 ```
 
 ### How It Works
 1. Web page button calls `window.TDUI.navigateToPage('../page_one/index.html')`
-2. Inside TD, this **does NOT navigate** — it only sends a `"navigating:"` cefQuery message
+2. Inside TD, this **does NOT navigate** — it only sends a `"button:<id>:page:<name>"` WebSocket message
 3. `panel_ext.py` receives it and:
    - Sets `Navtarget` (read-only) = the target URL
    - Sets `Navtargetfolder` (read-only) = the extracted folder name

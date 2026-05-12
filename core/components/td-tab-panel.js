@@ -21,10 +21,10 @@ window.TDTabPanel = {
                     if (contents[index]) contents[index].classList.add('active');
                     
                     // Report to TD
-                    if (window.cefQuery) {
+                    if (window.TDUI && window.TDUI.sendToTD) {
                         const panelId = panel.getAttribute('data-td-id');
                         const headerId = header.getAttribute('data-td-id');
-                        window.cefQuery({ request: `tab_changed:${panelId}:${headerId}:${index}` });
+                        window.TDUI.sendToTD(`tab_changed:${panelId}:${headerId}:${index}`);
                     }
                 });
             });

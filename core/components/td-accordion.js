@@ -24,9 +24,9 @@ window.TDAccordion = {
                 }
                 
                 // Report to TD
-                if (window.cefQuery) {
+                if (window.TDUI && window.TDUI.sendToTD) {
                     const itemId = item.getAttribute('data-td-id');
-                    window.cefQuery({ request: `accordion_toggled:${itemId}:${!wasActive}` });
+                    window.TDUI.sendToTD(`accordion_toggled:${itemId}:${!wasActive}`);
                 }
             });
         });
