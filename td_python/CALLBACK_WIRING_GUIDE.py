@@ -1,94 +1,140 @@
 """
 ============================================================================
-TouchDesigner Web UI Plugin - Callback Wiring Template
+TouchDesigner Web UI Plugin - Wiring Guide  (v3 — Fully Automated)
 ============================================================================
-This file documents the EXACT callbacks you need to set up in TouchDesigner
-to make the panel_ext and master_ext work.
+ONLY 1 CODE TO PASTE  +  2 EXTENSIONS TO CONNECT.
+Everything else is created automatically.
 
-Copy-paste these into the appropriate places in your .toe project.
+NETWORK LAYOUT:
+  execute1 DAT  ──  (project-level, startup registration)
+  master_ext.py ──► web_UI COMP    (extension source file)
+  panel_ext.py  ──► web_page COMP  (extension source file)
+  ─────────────────────────────────────────────────────────────────
+  Both COMPs auto-create all internal operators (parexec1, webclient1,
+  CHOP chain, chopexec1) when you click Re-Init Extensions.
 ============================================================================
+
+
+STEP 1 — web_UI COMP (Master: global theme, cursor, scrollbar, etc.)
+─────────────────────────────────────────────────────────────────────
+  1. Create a Container COMP, name it  web_UI
+  2. Set Customize > Extensions:
+       Ext 1 Object:  mod.master_ext.WebUIMasterExt(me)
+       Ext 1 Name:    WebUIMasterExt
+  3. Set Custom Parameters:
+       Projectpath → C:/Users/sarpa/Desktop/WEB Template
+  4. Click Re-Init Extensions
+
+  → Textport will show:
+      [WebUI Master] Extension initialized.
+      [WebUI Master] Setup: parexec1 (Parameter Execute DAT) created.
+      [WebUI Master] Setup: parexec1 callbacks written.
+      [WebUI Master] Parameters built from master.json.
+
+  → All theme/cursor/scrollbar/transition/background parameter pages
+    appear automatically. parexec1 is auto-created inside web_UI.
+
+
+STEP 2 — web_page COMP (Panel: per-page content, positions, mouse)
+──────────────────────────────────────────────────────────────────
+  1. Create a Container COMP, name it  web_page
+  2. Inside web_page, create a Web Render TOP (e.g. web_page_path)
+     Set its URL to your start page:
+       file:///C:/Users/sarpa/Desktop/WEB Template/pages/start_page/index.html
+  3. Set Customize > Extensions:
+       Ext 1 Object:  mod.panel_ext.WebUIPanelExt(me)
+       Ext 1 Name:    WebUIPanelExt
+  4. Set Custom Parameters:
+       Projectpath  → C:/Users/sarpa/Desktop/WEB Template
+       Selectpage   → start_page
+       Webrendertop → web_page_path  (name of your Web Render TOP)
+  5. Click Re-Init Extensions
+
+  → After ~5 frames, Setup() creates ALL of these inside web_page:
+      webclient1          (Web Client DAT    — cefQuery JS→TD bridge)
+      parexec1            (ParExec DAT       — parameter change routing)
+      panel_interactions  (Panel CHOP        — mouse insideu/insidev/lselect)
+      filter              (Filter CHOP       — smooth mouse data)
+      out_web             (Out CHOP          — named output for chopexec1)
+      chopexec1           (CHOP Execute DAT  — interactMouse() bridge)
+
+  → Textport summary:
+      [WebUI Panel] Setup complete:
+        1. Web Render TOP : web_page_path
+        2. webclient1     : webclient1
+        3. parexec1       : parexec1
+        4. Panel CHOP     : panel_interactions
+        5. Filter CHOP    : filter
+        6. Out CHOP       : out_web
+        7. chopexec1      : chopexec1
+
+
+STEP 3 — execute1 DAT (Startup: register Web Render TOP with master)
+─────────────────────────────────────────────────────────────────────
+Create a project-level Execute DAT (execute1).
+Enable its "Start" callback. Paste ONLY this code:
 """
 
-# =========================================================================
-# 1. PANEL COMP — Parameter Change Callback
-# =========================================================================
-# Location: The Container COMP's "Callbacks DAT" (or the Extension itself)
-# In TouchDesigner, right-click the COMP → Customize Component → Parameters
-# → Under "Ext 1", point to panel_ext and set Extension Name to "WebUIPanelExt"
-#
-# Then in the COMP's parameter callback DAT:
-
-def onParValueChange(par, prev):
-    """Auto-routes parameter changes to the Panel Extension."""
-    if hasattr(par.owner.ext, 'WebUIPanelExt'):
-        par.owner.ext.WebUIPanelExt.onParValueChange(par, prev)
-    return
-
-
-# =========================================================================
-# 2. WEB CLIENT DAT — cefQuery Handler  
-# =========================================================================
-# Location: The Web Client DAT inside your Panel COMP
-# (This DAT is automatically created when you add a Web Render TOP)
-#
-# In its callbacks:
-
-def onQuery(webClientDAT, id, request, response):
-    """
-    Receives messages from the web page's cefQuery calls.
-    Routes them to the Panel Extension for processing.
-    """
-    # Find the parent COMP that has the extension
-    panel_comp = webClientDAT.parent()
-    
-    if hasattr(panel_comp.ext, 'WebUIPanelExt'):
-        panel_comp.ext.WebUIPanelExt.OnCefQuery(request)
-    
-    # Always respond so the web page doesn't hang
-    response.default = True
-    return
-
-
-# =========================================================================
-# 3. MASTER COMP — Parameter Change Callback
-# =========================================================================
-# Location: The Master COMP's parameter callback DAT
-# Set Extension Name to "WebUIMasterExt"
-
-def onParValueChange(par, prev):
-    """Auto-routes parameter changes to the Master Extension."""
-    if hasattr(par.owner.ext, 'WebUIMasterExt'):
-        par.owner.ext.WebUIMasterExt.onParValueChange(par, prev)
-    return
-
-
-# =========================================================================
-# 4. STARTUP SCRIPT (Run once when the project opens)
-# =========================================================================
-# Location: A Text DAT set to run on project start, or in an Execute DAT
-
+# ── PASTE THIS INTO execute1 ──
 def onStart():
-    """
-    Initialize the WebUI system when the TouchDesigner project opens.
-    """
-    # 1. Build the master parameters from master.json
-    master = op('WebUI_Master')  # <-- Replace with your actual Master COMP path
+    """Registers the Web Render TOP with the master so global theme changes broadcast."""
+    MASTER_PATH  = '/web_UI'          # Path to your Master COMP
+    PANEL_PATH   = '/web_page'        # Path to your Panel COMP
+    WEBRENDER    = 'web_page_path'    # Name of Web Render TOP inside the panel
+
+    master = op(MASTER_PATH)
+    panel  = op(PANEL_PATH)
+
     if master and hasattr(master.ext, 'WebUIMasterExt'):
-        master.ext.WebUIMasterExt.BuildParameters()
-    
-    # 2. Register each Web Render TOP with the master
-    #    (So global changes broadcast to all pages)
-    panel = op('WebUI_Panel')  # <-- Replace with your actual Panel COMP path
-    if panel and master:
-        web_top = panel.op('webrender1')  # <-- Replace with your Web Render TOP name
-        if web_top and hasattr(master.ext, 'WebUIMasterExt'):
+        web_top = panel.op(WEBRENDER) if panel else None
+        if web_top:
             master.ext.WebUIMasterExt.RegisterWebRenderTop(web_top.path)
-    
-    # 3. Push current settings to the web page
-    if master and hasattr(master.ext, 'WebUIMasterExt'):
-        master.ext.WebUIMasterExt.PushAllToWeb()
-    
-    print("[WebUI] Startup complete.")
+            master.ext.WebUIMasterExt.PushAllToWeb()
+            print("[WebUI] Startup: Web Render TOP registered and settings pushed.")
+        else:
+            print("[WebUI] Startup: Web Render TOP not found.")
+    else:
+        print("[WebUI] Startup: Master extension not ready.")
 
 
+"""
+============================================================================
+SUMMARY — What you do vs what auto-creates
+============================================================================
 
+  YOU DO (3 things total):
+    1.  Connect master_ext.py → web_UI COMP   (set as extension)
+    2.  Connect panel_ext.py  → web_page COMP (set as extension)
+    3.  Paste execute1 code   → execute1 DAT  (startup registration)
+
+  AUTO-CREATED by master_ext.py:
+    parexec1 DAT         parameter change routing (inside web_UI)
+    6 parameter pages    Themecolors, Typography, Cursor, Scrollbar,
+                         Transition, Background
+
+  AUTO-CREATED by panel_ext.py:
+    webclient1 DAT       cefQuery bridge (JS→TD)
+    parexec1 DAT         parameter change routing (inside web_page)
+    panel_interactions   Panel CHOP (insideu, insidev, lselect)
+    filter               Filter CHOP (mouse smoothing)
+    out_web              Out CHOP (named output)
+    chopexec1 DAT        interactMouse() bridge
+
+============================================================================
+QUICK-FIX COMMANDS (textport)
+============================================================================
+# Re-run full Panel Setup (recreates any missing operators):
+op('/web_page').ext.WebUIPanelExt.Setup()
+
+# Re-run Master parexec setup:
+op('/web_UI').ext.WebUIMasterExt._SetupParExec()
+
+# Manually request schema (rebuilds content parameters from page):
+op('/web_page').ext.WebUIPanelExt.Refresh()
+
+# Rebuild master parameters from master.json:
+op('/web_UI').ext.WebUIMasterExt.BuildParameters()
+
+# Push all master settings to the web page:
+op('/web_UI').ext.WebUIMasterExt.PushAllToWeb()
+"""

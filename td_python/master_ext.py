@@ -55,6 +55,61 @@ class WebUIMasterExt:
         self._web_render_tops = []  # Cache of connected Web Render TOPs
         self._par_to_json = {}     # Reverse lookup: sanitized par name → original JSON key
         print("[WebUI Master] Extension initialized.")
+        # Auto-setup: create parexec1 inside this COMP after 5 frames,
+        # then auto-build parameters from master.json after 10 frames.
+        run("args[0]._SetupParExec()", self, delayFrames=5, delayRef=ownerComp)
+        run("args[0].BuildParameters()", self, delayFrames=10, delayRef=ownerComp)
+
+    def _SetupParExec(self):
+        """
+        Auto-creates a Parameter Execute DAT inside this COMP and writes
+        the onValueChange/onPulse callbacks so parameter changes route
+        into onParValueChange() automatically. No manual paste needed.
+        """
+        found = self.ownerComp.findChildren(type=parameterexecuteDAT, depth=1)
+        par_exec = found[0] if found else None
+
+        if not par_exec:
+            try:
+                par_exec = self.ownerComp.create(parameterexecuteDAT, 'parexec1')
+                print("[WebUI Master] Setup: parexec1 (Parameter Execute DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Master] Setup: Could not create parexec1: {e}")
+                return
+
+        if par_exec:
+            _code = (
+                "def onValueChange(par, prev):\n"
+                "    if hasattr(par.owner.ext, 'WebUIMasterExt'):\n"
+                "        par.owner.ext.WebUIMasterExt.onParValueChange(par, prev)\n"
+                "    return\n"
+                "\n"
+                "def onPulse(par):\n"
+                "    if hasattr(par.owner.ext, 'WebUIMasterExt'):\n"
+                "        par.owner.ext.WebUIMasterExt.onParValueChange(par, None)\n"
+                "    return\n"
+            )
+            try:
+                if 'WebUIMasterExt' not in (par_exec.text or ''):
+                    par_exec.text = _code
+                    print("[WebUI Master] Setup: parexec1 callbacks written.")
+            except Exception as e:
+                print(f"[WebUI Master] Setup: Could not write parexec1: {e}")
+
+            # TD API: par.op = operator to watch, par.pars = which pars
+            try:
+                par_exec.par.op = self.ownerComp.path
+            except Exception:
+                pass
+            try:
+                par_exec.par.pars = '*'
+            except Exception:
+                pass
+            for _flag in ('valuechange', 'pulse'):
+                try:
+                    setattr(par_exec.par, _flag, True)
+                except Exception:
+                    pass
 
     # ------------------------------------------------------------------ #
     #   HELPERS

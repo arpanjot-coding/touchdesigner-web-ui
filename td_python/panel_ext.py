@@ -32,14 +32,296 @@ class WebUIPanelExt:
     
     def __init__(self, ownerComp):
         self.ownerComp = ownerComp
-        self._schema = None            # Cached schema from the last page load
+        self._schema = None               # Cached schema from the last page load
         self._suppress_callbacks = False  # Guard to prevent loops during bulk updates
+        self._web_client_dat = None       # Cached Web Client DAT reference
         print("[WebUI Panel] Extension initialized.")
+        # Auto-setup: deferred by 5 frames so all OPs finish initialising first.
+        # This creates/wires the Web Client DAT automatically — no manual steps needed.
+        run("args[0].Setup()", self, delayFrames=5, delayRef=ownerComp)
+
+    # ------------------------------------------------------------------ #
+    #   AUTO-SETUP: Create and wire Web Client DAT automatically
+    # ------------------------------------------------------------------ #
+
+    def Setup(self):
+        """
+        FULLY AUTO-WIRES this COMP — zero manual operator creation needed.
+
+        Called automatically from __init__ (deferred by 5 frames).
+        Safe to call again at any time from the textport:
+            op('web_page').ext.WebUIPanelExt.Setup()
+
+        Creates / wires (skips any that already exist):
+          1. Web Render TOP       — detected automatically from children
+          2. webclient1 DAT       — cefQuery bridge: JS schema/button → OnCefQuery()
+          3. parexec1 DAT         — routes parameter changes to onParValueChange()
+          4. panel_interactions   — Panel CHOP: captures mouse UV from this COMP
+          5. filter               — Filter CHOP: smooths the raw mouse data
+          6. out_web              — Out CHOP: exposes channels to chopexec1
+          7. chopexec1 DAT        — calls interactMouse() on the Web Render TOP
+        """
+        # ================================================================= #
+        # STEP 1 — Locate (or auto-detect) the Web Render TOP
+        # ================================================================= #
+        web_top = self._getWebRenderTop()
+        if not web_top:
+            for child in self.ownerComp.children:
+                try:
+                    if child.OPType == 'webRenderTOP':
+                        web_top = child
+                        if hasattr(self.ownerComp.par, 'Webrendertop'):
+                            self.ownerComp.par.Webrendertop = child.name
+                        print(f"[WebUI Panel] Setup: Auto-detected Web Render TOP: '{child.name}'")
+                        break
+                except Exception:
+                    continue
+
+        if not web_top:
+            print("[WebUI Panel] Setup: No Web Render TOP found. Create one and re-run Setup().")
+            return False
+
+        web_top_name = web_top.name
+
+        # ================================================================= #
+        # STEP 2 — webclient1 DAT: cefQuery bridge JS → OnCefQuery()
+        # ================================================================= #
+        web_client = self._web_client_dat
+        if not web_client or not web_client.valid:
+            found = self.ownerComp.findChildren(type=webclientDAT, depth=1)
+            web_client = found[0] if found else None
+
+        if not web_client:
+            try:
+                web_client = self.ownerComp.create(webclientDAT, 'webclient1')
+                print("[WebUI Panel] Setup: webclient1 (Web Client DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create Web Client DAT: {e}")
+                return False
+
+        self._web_client_dat = web_client
+
+        _webclient_code = (
+            "def onQuery(webClientDAT, id, request, response):\n"
+            "    panel_comp = webClientDAT.parent()\n"
+            "    if hasattr(panel_comp.ext, 'WebUIPanelExt'):\n"
+            "        panel_comp.ext.WebUIPanelExt.OnCefQuery(request)\n"
+            "    response.default = True\n"
+            "    return\n"
+        )
+        try:
+            if 'OnCefQuery' not in (web_client.text or ''):
+                web_client.text = _webclient_code
+                print("[WebUI Panel] Setup: onQuery callback written.")
+        except Exception as e:
+            print(f"[WebUI Panel] Setup: Could not write Web Client callback: {e}")
+
+        try:
+            if web_client.inputConnectors:
+                conns = web_client.inputConnectors[0].connections
+                if not any(c.owner == web_top for c in conns):
+                    web_client.inputConnectors[0].connect(web_top)
+                    print(f"[WebUI Panel] Setup: webclient1 wired to '{web_top_name}'.")
+        except Exception as e:
+            print(f"[WebUI Panel] Setup: Wire failed (connect manually if needed): {e}")
+
+        try:
+            for _pn in ('callbacks', 'Callbacks', 'dat', 'Dat'):
+                if hasattr(web_top.par, _pn):
+                    setattr(web_top.par, _pn, web_client.name)
+                    break
+        except Exception:
+            pass
+
+        # ================================================================= #
+        # STEP 3 — parexec1 DAT: routes parameter changes to onParValueChange()
+        # ================================================================= #
+        found_pe = self.ownerComp.findChildren(type=parameterexecuteDAT, depth=1)
+        par_exec = found_pe[0] if found_pe else None
+
+        if not par_exec:
+            try:
+                par_exec = self.ownerComp.create(parameterexecuteDAT, 'parexec1')
+                print("[WebUI Panel] Setup: parexec1 (Parameter Execute DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create parexec1: {e}")
+
+        if par_exec:
+            _parexec_code = (
+                "def onValueChange(par, prev):\n"
+                "    if hasattr(par.owner.ext, 'WebUIPanelExt'):\n"
+                "        par.owner.ext.WebUIPanelExt.onParValueChange(par, prev)\n"
+                "    return\n"
+                "\n"
+                "def onPulse(par):\n"
+                "    if hasattr(par.owner.ext, 'WebUIPanelExt'):\n"
+                "        par.owner.ext.WebUIPanelExt.onParValueChange(par, None)\n"
+                "    return\n"
+            )
+            try:
+                if 'WebUIPanelExt' not in (par_exec.text or ''):
+                    par_exec.text = _parexec_code
+                    print("[WebUI Panel] Setup: parexec1 callbacks written.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not write parexec1: {e}")
+            # Set the parexec DAT to watch this COMP's parameters
+            # TD API: par.op = operator to watch, par.pars = which pars ('*' = all)
+            try:
+                par_exec.par.op = self.ownerComp.path
+            except Exception:
+                pass
+            try:
+                par_exec.par.pars = '*'
+            except Exception:
+                pass
+            for _flag in ('valuechange', 'pulse'):
+                try:
+                    setattr(par_exec.par, _flag, True)
+                except Exception:
+                    pass
+
+        # ================================================================= #
+        # STEP 4 — panel_interactions (Panel CHOP): capture mouse UV
+        # ================================================================= #
+        found_panel = self.ownerComp.findChildren(type=panelCHOP, depth=1)
+        panel_chop = found_panel[0] if found_panel else None
+
+        if not panel_chop:
+            try:
+                panel_chop = self.ownerComp.create(panelCHOP, 'panel_interactions')
+                # TD API: par.component = which panel COMP to monitor
+                #         par.select = which panel values to output as channels
+                try:
+                    panel_chop.par.component = self.ownerComp.path
+                except Exception:
+                    pass
+                try:
+                    panel_chop.par.select = 'insideu insidev lselect'
+                except Exception:
+                    pass
+                print("[WebUI Panel] Setup: panel_interactions (Panel CHOP) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create Panel CHOP: {e}")
+
+        # ================================================================= #
+        # STEP 5 — filter (Filter CHOP): smooth the raw mouse data
+        # ================================================================= #
+        found_filter = self.ownerComp.findChildren(type=filterCHOP, depth=1)
+        filter_chop = found_filter[0] if found_filter else None
+
+        if not filter_chop and panel_chop:
+            try:
+                filter_chop = self.ownerComp.create(filterCHOP, 'filter')
+                filter_chop.inputConnectors[0].connect(panel_chop)
+                print("[WebUI Panel] Setup: filter (Filter CHOP) created and wired.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create Filter CHOP: {e}")
+
+        # ================================================================= #
+        # STEP 6 — out_web (Out CHOP): named output chopexec1 references
+        # ================================================================= #
+        found_out = self.ownerComp.findChildren(type=outCHOP, depth=1)
+        out_chop = found_out[0] if found_out else None
+        _upstream = filter_chop or panel_chop
+
+        if not out_chop and _upstream:
+            try:
+                out_chop = self.ownerComp.create(outCHOP, 'out_web')
+                out_chop.inputConnectors[0].connect(_upstream)
+                print("[WebUI Panel] Setup: out_web (Out CHOP) created and wired.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create Out CHOP: {e}")
+
+        # ================================================================= #
+        # STEP 7 — chopexec1 DAT: calls interactMouse() on the Web Render TOP
+        # ================================================================= #
+        found_ce = self.ownerComp.findChildren(type=chopexecuteDAT, depth=1)
+        chop_exec = found_ce[0] if found_ce else None
+
+        if not chop_exec:
+            try:
+                chop_exec = self.ownerComp.create(chopexecuteDAT, 'chopexec1')
+                print("[WebUI Panel] Setup: chopexec1 (CHOP Execute DAT) created.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not create chopexec1: {e}")
+
+        if chop_exec:
+            _chopexec_code = (
+                "# Mouse Interaction Bridge\n"
+                "# Routes Panel CHOP mouse UV into the Web Render TOP interactMouse().\n"
+                "# insideu/insidev are normalised [0..1] screen coordinates.\n"
+                "\n"
+                "def onValueChange(channel, sampleIndex, val, prev):\n"
+                "    try:\n"
+                f"        chop = op('out_web')\n"
+                f"        web  = op('{web_top_name}')\n"
+                "        if chop and web:\n"
+                "            u = chop['insideu'][0] if chop['insideu'] else 0\n"
+                "            v = chop['insidev'][0] if chop['insidev'] else 0\n"
+                "            web.interactMouse(u, v)\n"
+                "    except Exception:\n"
+                "        pass\n"
+                "    return\n"
+                "\n"
+                "def onOffToOn(channel, sampleIndex, val, prev):\n"
+                "    try:\n"
+                f"        chop = op('out_web')\n"
+                f"        web  = op('{web_top_name}')\n"
+                "        if chop and web:\n"
+                "            u = chop['insideu'][0] if chop['insideu'] else 0\n"
+                "            v = chop['insidev'][0] if chop['insidev'] else 0\n"
+                "            web.interactMouse(u, v, leftClick=True)\n"
+                "    except Exception:\n"
+                "        pass\n"
+                "    return\n"
+                "\n"
+                "def onOnToOff(channel, sampleIndex, val, prev):\n"
+                "    try:\n"
+                f"        chop = op('out_web')\n"
+                f"        web  = op('{web_top_name}')\n"
+                "        if chop and web:\n"
+                "            u = chop['insideu'][0] if chop['insideu'] else 0\n"
+                "            v = chop['insidev'][0] if chop['insidev'] else 0\n"
+                "            web.interactMouse(u, v)\n"
+                "    except Exception:\n"
+                "        pass\n"
+                "    return\n"
+            )
+            try:
+                if 'interactMouse' not in (chop_exec.text or ''):
+                    chop_exec.text = _chopexec_code
+                    print("[WebUI Panel] Setup: chopexec1 mouse callbacks written.")
+            except Exception as e:
+                print(f"[WebUI Panel] Setup: Could not write chopexec1: {e}")
+            try:
+                chop_exec.par.chop = 'out_web'
+            except Exception:
+                pass
+            for _flag in ('valuechange', 'offtoon', 'ontooff'):
+                try:
+                    setattr(chop_exec.par, _flag, True)
+                except Exception:
+                    pass
+
+        # ================================================================= #
+        # DONE
+        # ================================================================= #
+        print(
+            "[WebUI Panel] Setup complete:\n"
+            f"  1. Web Render TOP : {web_top_name}\n"
+            f"  2. webclient1     : {web_client.name if web_client else 'FAILED'}\n"
+            f"  3. parexec1       : {par_exec.name if par_exec else 'FAILED'}\n"
+            f"  4. Panel CHOP     : {panel_chop.name if panel_chop else 'FAILED'}\n"
+            f"  5. Filter CHOP    : {filter_chop.name if filter_chop else 'FAILED'}\n"
+            f"  6. Out CHOP       : {out_chop.name if out_chop else 'FAILED'}\n"
+            f"  7. chopexec1      : {chop_exec.name if chop_exec else 'FAILED'}"
+        )
+        return True
 
     # ------------------------------------------------------------------ #
     #   HELPER: Resolve paths and operator references
     # ------------------------------------------------------------------ #
-    
+
     def _getProjectPath(self):
         """Returns the project root folder path."""
         return self.ownerComp.par.Projectpath.eval()
@@ -53,12 +335,30 @@ class WebUIPanelExt:
         return os.path.join(project, 'pages', page, 'content.json')
 
     def _getWebRenderTop(self):
-        """Returns the Web Render TOP operator reference."""
-        name = self.ownerComp.par.Webrendertop.eval() if hasattr(self.ownerComp.par, 'Webrendertop') else 'webrender1'
+        """
+        Returns the Web Render TOP operator reference.
+        First checks the Webrendertop custom parameter; if empty or invalid,
+        falls back to scanning direct children for any webrender OP.
+        """
+        name = ''
         try:
-            return self.ownerComp.op(name)
+            name = self.ownerComp.par.Webrendertop.eval()
         except Exception:
-            return None
+            pass
+
+        if name:
+            op_ref = self.ownerComp.op(name)
+            if op_ref:
+                return op_ref
+
+        # Fallback: scan children
+        for child in self.ownerComp.children:
+            try:
+                if child.OPType == 'webRenderTOP':
+                    return child
+            except Exception:
+                continue
+        return None
 
     def _execJS(self, js_code):
         """Safely executes JavaScript on the Web Render TOP."""
@@ -317,6 +617,24 @@ class WebUIPanelExt:
         par_name = par.name
         new_value = par.eval()
         page = par.page.name.lower() if par.page else ''
+
+        # ----- SELECTPAGE change → reload web page and refresh schema ----- #
+        # When the user changes which page is loaded, auto-navigate the Web Render
+        # TOP to the new page's index.html and request a fresh schema.
+        if par_name == 'Selectpage':
+            project = self._getProjectPath()
+            if project and new_value:
+                new_url = 'file:///' + os.path.join(
+                    project, 'pages', new_value, 'index.html'
+                ).replace('\\', '/')
+                web_top = self._getWebRenderTop()
+                if web_top:
+                    try:
+                        web_top.par.url = new_url
+                        print(f"[WebUI Panel] Page changed → '{new_value}' | Loading: {new_url}")
+                    except Exception as e:
+                        print(f"[WebUI Panel] Could not set Web Render TOP URL: {e}")
+            return
 
         # ----- CONTENT parameters → setContent() ----- #
         if page == 'content':

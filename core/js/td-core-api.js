@@ -314,9 +314,30 @@ window.TDUI = {
  * ============================================================================
  * BOOT SEQUENCE
  * ============================================================================
- * When the HTML DOM is fully loaded, automatically load the JSON.
- * Only AFTER the JSON is loaded and injected do we send the schema to TouchDesigner.
+ * Safe boot: works correctly whether the script is loaded with `defer`,
+ * inline, or even after DOMContentLoaded has already fired.
+ *
+ * FIX: Using `defer` on this script tag can cause a race condition where
+ * DOMContentLoaded fires before the listener is registered, silently
+ * preventing getSchema() from ever running (and thus no TD parameters
+ * auto-generating). This pattern checks readyState first.
  */
-document.addEventListener('DOMContentLoaded', () => {
-    window.TDUI.loadContentFromJson().then(() => window.TDUI.getSchema());
-});
+(function _boot() {
+    if (document.readyState === 'loading') {
+        // DOM not yet ready — register the event normally
+        document.addEventListener('DOMContentLoaded', function() {
+            window.TDUI.loadContentFromJson().then(function() {
+                window.TDUI.getSchema();
+            });
+        });
+    } else {
+        // DOM is already ready (common when script has `defer`)
+        // Run immediately on the next tick to ensure all other deferred
+        // scripts (td-transitions.js, td-backgrounds.js) have also executed.
+        setTimeout(function() {
+            window.TDUI.loadContentFromJson().then(function() {
+                window.TDUI.getSchema();
+            });
+        }, 0);
+    }
+})();

@@ -12,8 +12,8 @@
             "fontHeading": "'Orbitron', sans-serif",
             "fontBody": "'Inter', sans-serif",
             "baseFontSize": "16px",
-            "headerFontSize": "36px",
-            "scaleRatio": 0.8
+            "headerFontSize": "66px",
+            "scaleRatio": 0.8500000238418579
         }
     },
     "cursor": {
@@ -22,9 +22,9 @@
         "size": "20px"
     },
     "scrollbar": {
-        "enabled": false,
+        "enabled": true,
         "color": "#00A19B",
-        "width": "8px"
+        "width": "28px"
     },
     "transition": {
         "type": "fade",
@@ -32,9 +32,13 @@
         "easing": "ease-in-out"
     },
     "background": {
-        "type": "animated-gradient",
+        "type": "gradient",
         "config": {
-            "colors": ["#050505", "#0a1628", "#050505"],
+            "colors": [
+                "#050505",
+                "#0a1628",
+                "#050505"
+            ],
             "angle": 135,
             "speed": "15s"
         }

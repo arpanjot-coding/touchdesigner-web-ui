@@ -16,9 +16,10 @@
     <link rel="stylesheet" href="end-style.css">
     
     <!-- 4. Global Core API, Transitions, and Backgrounds -->
-    <script src="../../core/js/td-transitions.js" defer></script>
-    <script src="../../core/js/td-backgrounds.js" defer></script>
-    <script src="../../core/js/td-core-api.js" defer></script>
+    <!-- NOTE: No `defer` — load order matters; td-core-api.js must run after the others -->
+    <script src="../../core/js/td-transitions.js"></script>
+    <script src="../../core/js/td-backgrounds.js"></script>
+    <script src="../../core/js/td-core-api.js"></script>
 </head>
 <body>
 
