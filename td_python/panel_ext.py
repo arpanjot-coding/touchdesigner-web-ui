@@ -87,7 +87,7 @@ class WebUIPanelExt:
         # Auto-set the Web Render TOP URL to dynamic expression if parameters exist
         try:
             if hasattr(self.ownerComp.par, 'Projectpath') and hasattr(self.ownerComp.par, 'Selectpage'):
-                web_top.par.file.expr = "f\"file://{parent().par.Projectpath}/pages/{parent().par.Selectpage}/index.html\""
+                web_top.par.url.expr = "'\"file:///\" + parent().par.Projectpath.eval().replace(\"\\\\\\\\\", \"/\").replace(\" \", \"%20\") + \"/pages/\" + parent().par.Selectpage.eval() + \"/index.html\"'"
                 print(f"[WebUI Panel] Setup: URL expression set on '{web_top_name}'.")
         except Exception as e:
             print(f"[WebUI Panel] Setup: Could not set URL expression: {e}")
@@ -109,6 +109,8 @@ class WebUIPanelExt:
         if not par_exec:
             try:
                 par_exec = self.ownerComp.create(td.parameterexecuteDAT, 'parexec1')
+                par_exec.nodeX = 0
+                par_exec.nodeY = -150
                 print("[WebUI Panel] Setup: parexec1 (Parameter Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create parexec1: {e}")
@@ -156,6 +158,8 @@ class WebUIPanelExt:
         if not panel_chop:
             try:
                 panel_chop = self.ownerComp.create(td.panelCHOP, 'panel_interactions')
+                panel_chop.nodeX = 0
+                panel_chop.nodeY = -300
                 # TD API: par.component = which panel COMP to monitor
                 #         par.select = which panel values to output as channels
                 try:
@@ -179,6 +183,8 @@ class WebUIPanelExt:
         if not filter_chop and panel_chop:
             try:
                 filter_chop = self.ownerComp.create(td.selectCHOP, 'filter')
+                filter_chop.nodeX = 150
+                filter_chop.nodeY = -300
                 filter_chop.inputConnectors[0].connect(panel_chop)
                 try:
                     filter_chop.par.channames = 'select insideu insidev'
@@ -198,6 +204,8 @@ class WebUIPanelExt:
         if not out_chop and _upstream:
             try:
                 out_chop = self.ownerComp.create(td.nullCHOP, 'out_web')
+                out_chop.nodeX = 300
+                out_chop.nodeY = -300
                 out_chop.inputConnectors[0].connect(_upstream)
                 print("[WebUI Panel] Setup: out_web (Null CHOP) created and wired.")
             except Exception as e:
@@ -212,6 +220,8 @@ class WebUIPanelExt:
         if not chop_exec:
             try:
                 chop_exec = self.ownerComp.create(td.chopexecuteDAT, 'chopexec1')
+                chop_exec.nodeX = 450
+                chop_exec.nodeY = -300
                 print("[WebUI Panel] Setup: chopexec1 (CHOP Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Panel] Setup: Could not create chopexec1: {e}")
@@ -261,12 +271,11 @@ class WebUIPanelExt:
         print(
             "[WebUI Panel] Setup complete:\n"
             f"  1. Web Render TOP : {web_top_name}\n"
-            f"  2. webclient1     : {web_client.name if web_client else 'FAILED'}\n"
-            f"  3. parexec1       : {par_exec.name if par_exec else 'FAILED'}\n"
-            f"  4. Panel CHOP     : {panel_chop.name if panel_chop else 'FAILED'}\n"
-            f"  5. Filter CHOP    : {filter_chop.name if filter_chop else 'FAILED'}\n"
-            f"  6. Out CHOP       : {out_chop.name if out_chop else 'FAILED'}\n"
-            f"  7. chopexec1      : {chop_exec.name if chop_exec else 'FAILED'}"
+            f"  2. parexec1       : {par_exec.name if par_exec else 'FAILED'}\n"
+            f"  3. Panel CHOP     : {panel_chop.name if panel_chop else 'FAILED'}\n"
+            f"  4. Filter CHOP    : {filter_chop.name if filter_chop else 'FAILED'}\n"
+            f"  5. Out CHOP       : {out_chop.name if out_chop else 'FAILED'}\n"
+            f"  6. chopexec1      : {chop_exec.name if chop_exec else 'FAILED'}"
         )
         return True
 

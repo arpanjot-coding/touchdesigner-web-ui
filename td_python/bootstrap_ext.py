@@ -6,22 +6,72 @@ Drop this extension onto a Container COMP to create the "CEO" bootstrapper.
 This script scans the /pages/ directory and auto-builds the entire 
 TouchDesigner network (master COMP, panel COMPs, and startup script).
 
-REQUIRED CUSTOM PARAMETERS ON THIS COMP:
-  - Projectpath  (Str)   : Root path of the WEB Template project folder
-  - Build        (Pulse) : Scans and builds the network
-  - Rebuild      (Pulse) : Destroys existing COMPs and builds fresh
-  - Status       (Str)   : Read-only status message
+HOW TO USE:
+  1. Create a Container COMP named WebUI_Bootstrap
+  2. Go inside it and create a Text DAT named bootstrap_ext
+  3. Paste this code into that Text DAT
+  4. On the COMP, set Extensions > Ext 1 Object:
+        me.op('bootstrap_ext').module.WebUIBootstrapExt(me)
+  5. Re-Init Extensions
+  6. Add Custom Parameters on the COMP:
+        Projectpath  (Str)   : Root path of the WEB Template project folder
+        Build        (Pulse) : Scans and builds the network
+        Rebuild      (Pulse) : Destroys existing COMPs and builds fresh
+        Status       (Str)   : Read-only status message (auto-updated)
 ============================================================================
 """
 
 import os
-import td
 
 class WebUIBootstrapExt:
 
     def __init__(self, ownerComp):
         self.ownerComp = ownerComp
         print("[WebUI Bootstrap] Extension initialized.")
+        run("args[0]._SetupParExec()", self, delayFrames=5, delayRef=ownerComp)
+
+    # ------------------------------------------------------------------ #
+    #   INTERNAL SETUP
+    # ------------------------------------------------------------------ #
+
+    def _SetupParExec(self):
+        """Auto-creates a Parameter Execute DAT to listen for the Build/Rebuild pulse buttons."""
+        found = self.ownerComp.findChildren(type=parameterexecuteDAT, name='parexec1', depth=1)
+        par_exec = found[0] if found else None
+
+        if not par_exec:
+            try:
+                par_exec = self.ownerComp.create(parameterexecuteDAT, 'parexec1')
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create parexec1: {e}")
+                return
+
+        if par_exec:
+            _code = (
+                "def onPulse(par):\n"
+                "    if hasattr(par.owner.ext, 'WebUIBootstrapExt'):\n"
+                "        par.owner.ext.WebUIBootstrapExt.onPulse(par)\n"
+                "    return\n"
+            )
+            try:
+                if 'WebUIBootstrapExt' not in (par_exec.text or ''):
+                    par_exec.text = _code
+            except Exception:
+                pass
+
+            try:
+                par_exec.par.op = self.ownerComp.path
+                par_exec.par.pars = 'Build Rebuild'
+                par_exec.par.pulse = True
+            except Exception:
+                pass
+
+    def onPulse(self, par):
+        """Routes pulse button clicks to the correct method."""
+        if par.name == 'Build':
+            self.Build()
+        elif par.name == 'Rebuild':
+            self.Rebuild()
 
     def _updateStatus(self, msg):
         try:
@@ -31,22 +81,52 @@ class WebUIBootstrapExt:
         except Exception:
             pass
 
+    def _readScript(self, project_path, filename):
+        """Reads a Python script from the td_python folder and returns its text."""
+        script_path = os.path.join(project_path, 'td_python', filename)
+        if not os.path.exists(script_path):
+            print(f"[WebUI Bootstrap] Warning: Could not find script at {script_path}")
+            return None
+        try:
+            with open(script_path, 'r', encoding='utf-8') as f:
+                return f.read()
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Error reading {filename}: {e}")
+            return None
+
+    def _reinitExtensions(self, comp):
+        """Safely re-initializes extensions on a COMP."""
+        try:
+            comp.par.reinitextensions.pulse()
+        except Exception:
+            pass
+
+    # ------------------------------------------------------------------ #
+    #   SCANNING
+    # ------------------------------------------------------------------ #
+
     def _scanPages(self, project_path):
-        """Scans the /pages/ directory and returns a list of valid page folders."""
+        """Scans the /pages/ directory and returns a list of valid page folder names."""
         pages_dir = os.path.join(project_path, 'pages')
         if not os.path.exists(pages_dir) or not os.path.isdir(pages_dir):
             return []
 
         page_folders = []
-        for f in os.listdir(pages_dir):
+        for f in sorted(os.listdir(pages_dir)):
             full_path = os.path.join(pages_dir, f)
             if os.path.isdir(full_path):
                 if os.path.exists(os.path.join(full_path, 'index.html')):
                     page_folders.append(f)
         return page_folders
 
+    # ------------------------------------------------------------------ #
+    #   PUBLIC: BUILD / REBUILD
+    # ------------------------------------------------------------------ #
+
     def Build(self):
-        """Main entry point: Scans pages and builds the network."""
+        """Main entry point: Scans /pages/ and builds the full TD network."""
+        self._updateStatus("Starting build...")
+
         if not hasattr(self.ownerComp.par, 'Projectpath'):
             self._updateStatus("Error: Missing 'Projectpath' parameter.")
             return
@@ -56,12 +136,16 @@ class WebUIBootstrapExt:
             self._updateStatus("Error: Projectpath is empty.")
             return
 
+        if not os.path.exists(project_path):
+            self._updateStatus(f"Error: Path not found: {project_path}")
+            return
+
         pages = self._scanPages(project_path)
         if not pages:
             self._updateStatus(f"Error: No pages found in {os.path.join(project_path, 'pages')}")
             return
 
-        self._updateStatus(f"Found {len(pages)} pages. Starting build...")
+        self._updateStatus(f"Found {len(pages)} pages: {', '.join(pages)}. Building...")
 
         # 1. Create Master COMP
         self._createMasterComp(project_path)
@@ -73,129 +157,194 @@ class WebUIBootstrapExt:
         # 3. Create Startup DAT
         self._createStartupDAT()
 
-        self._updateStatus(f"Success! Built master and {len(pages)} panels.")
+        self._updateStatus(f"Success! Built master + {len(pages)} panels.")
 
     def Rebuild(self):
-        """Destroys existing auto-created ops and runs Build()."""
+        """Destroys all auto-created operators and runs Build() from scratch."""
+        self._updateStatus("Rebuilding...")
         parent_comp = self.ownerComp.parent()
-        
+
+        project_path = self.ownerComp.par.Projectpath.eval()
+
         # Destroy master
         master = parent_comp.op('web_UI')
         if master:
             master.destroy()
+            print("[WebUI Bootstrap] Destroyed web_UI")
 
-        # Destroy panels
-        project_path = self.ownerComp.par.Projectpath.eval()
+        # Destroy panels (scan pages to know what names to look for)
         if project_path:
             pages = self._scanPages(project_path)
             for page in pages:
                 panel = parent_comp.op(f'web_{page}')
                 if panel:
                     panel.destroy()
+                    print(f"[WebUI Bootstrap] Destroyed web_{page}")
 
         # Destroy startup DAT
         startup = parent_comp.op('execute1')
         if startup:
             startup.destroy()
+            print("[WebUI Bootstrap] Destroyed execute1")
 
         # Re-run build
         self.Build()
+
+    # ------------------------------------------------------------------ #
+    #   INTERNAL: CREATE OPERATORS
+    # ------------------------------------------------------------------ #
 
     def _createMasterComp(self, project_path):
         """Creates the web_UI master COMP if it doesn't exist."""
         parent_comp = self.ownerComp.parent()
         master = parent_comp.op('web_UI')
 
-        if not master:
-            master = parent_comp.create(td.containerCOMP, 'web_UI')
-            master.nodeX = self.ownerComp.nodeX + 300
-            master.nodeY = self.ownerComp.nodeY + 200
+        if master:
+            print("[WebUI Bootstrap] Master COMP 'web_UI' already exists. Skipping.")
+            return
 
-            # Set Extension
-            master.par.extension1 = "mod.master_ext.WebUIMasterExt(me)"
-            master.par.promoteextension1 = True
-            
-            # Create Projectpath parameter
-            page = master.appendCustomPage('Settings')
-            p = page.appendStr('Projectpath', label='Projectpath')[0]
-            p.val = project_path
+        master = parent_comp.create(containerCOMP, 'web_UI')
+        master.nodeX = self.ownerComp.nodeX + 350
+        master.nodeY = self.ownerComp.nodeY + 200
 
-            # Init Extension
-            master.initExtensions()
-            print("[WebUI Bootstrap] Created master COMP: web_UI")
+        # Inject master_ext.py as a Text DAT and sync it to the file on disk
+        ext_dat = master.create(textDAT, 'master_ext')
+        script_path = os.path.join(project_path, 'td_python', 'master_ext.py')
+        if os.path.exists(script_path):
+            ext_dat.par.file = script_path
+            ext_dat.par.syncfile = True
+            ext_dat.par.loadonstart = True
         else:
-            print("[WebUI Bootstrap] Master COMP 'web_UI' already exists. Skipping creation.")
+            # Fallback if file isn't found for some reason
+            master_code = self._readScript(project_path, 'master_ext.py')
+            if master_code:
+                ext_dat.text = master_code
+        print("[WebUI Bootstrap] Injected and synced master_ext.py into web_UI.")
+
+        # Set extension to reference the internal Text DAT
+        master.par.extension1 = "me.op('master_ext').module.WebUIMasterExt(me)"
+        master.par.promoteextension1 = True
+
+        # Create custom Settings page
+        cpage = master.appendCustomPage('Settings')
+        p = cpage.appendStr('Projectpath', label='Projectpath')[0]
+        p.val = project_path
+
+        # Re-init extensions so master_ext initialises
+        self._reinitExtensions(master)
+        print("[WebUI Bootstrap] Created master COMP: web_UI")
 
     def _createPanelComp(self, project_path, page_name):
-        """Creates a panel COMP for the given page if it doesn't exist."""
+        """Creates a web_{page_name} panel COMP if it doesn't exist."""
         parent_comp = self.ownerComp.parent()
         panel_name = f'web_{page_name}'
         panel = parent_comp.op(panel_name)
 
-        if not panel:
-            panel = parent_comp.create(td.containerCOMP, panel_name)
-            
-            # Position them dynamically
-            existing_panels = [c for c in parent_comp.children if c.name.startswith('web_') and c.name != 'web_UI']
-            panel.nodeX = self.ownerComp.nodeX + 300
-            panel.nodeY = self.ownerComp.nodeY - (len(existing_panels) * 200)
+        if panel:
+            print(f"[WebUI Bootstrap] Panel '{panel_name}' already exists. Skipping.")
+            return
 
-            # Create Web Render TOP
-            webtop = panel.create(td.webRenderTOP, 'web_page_path')
-            # Expression for the URL
-            webtop.par.file.expr = 'f"file://{parent().par.Projectpath}/pages/{parent().par.Selectpage}/index.html"'
+        # Count existing panels for positioning
+        existing_panels = [
+            c for c in parent_comp.findChildren(type=containerCOMP, depth=1)
+            if c.name.startswith('web_') and c.name != 'web_UI'
+        ]
 
-            # Set Extension
-            panel.par.extension1 = "mod.panel_ext.WebUIPanelExt(me)"
-            panel.par.promoteextension1 = True
+        panel = parent_comp.create(containerCOMP, panel_name)
+        panel.nodeX = self.ownerComp.nodeX + 350
+        panel.nodeY = self.ownerComp.nodeY - (len(existing_panels) * 250)
 
-            # Create Custom Parameters
-            cpage = panel.appendCustomPage('Settings')
-            p1 = cpage.appendStr('Projectpath', label='Projectpath')[0]
-            p2 = cpage.appendStr('Selectpage', label='Selectpage')[0]
-            p3 = cpage.appendStr('Webrendertop', label='Webrendertop')[0]
-            
-            p1.val = project_path
-            p2.val = page_name
-            p3.val = 'web_page_path'
+        # Set Layout parameters for responsive UI
+        try:
+            panel.par.hmode = 1              # Horizontal Mode: Fill
+            panel.par.vmode = 1              # Vertical Mode: Fill
+            panel.par.sizefromwindow = True  # Size from Window: On
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Layout param warning: {e}")
 
-            # Init Extension (this triggers its Setup())
-            panel.initExtensions()
-            print(f"[WebUI Bootstrap] Created panel COMP: {panel_name}")
+        # Inject panel_ext.py as a Text DAT and sync it to the file on disk
+        ext_dat = panel.create(textDAT, 'panel_ext')
+        script_path = os.path.join(project_path, 'td_python', 'panel_ext.py')
+        if os.path.exists(script_path):
+            ext_dat.par.file = script_path
+            ext_dat.par.syncfile = True
+            ext_dat.par.loadonstart = True
         else:
-            print(f"[WebUI Bootstrap] Panel COMP '{panel_name}' already exists. Skipping creation.")
+            panel_code = self._readScript(project_path, 'panel_ext.py')
+            if panel_code:
+                ext_dat.text = panel_code
+        print(f"[WebUI Bootstrap] Injected and synced panel_ext.py into {panel_name}.")
+
+        # Create Web Render TOP with dynamic URL expression
+        webtop = panel.create(webrenderTOP, 'web_page_path')
+        webtop.nodeX = 0
+        webtop.nodeY = -500
+        webtop.par.url.expr = (
+            '"file:///" + parent().par.Projectpath.eval().replace("\\\\", "/").replace(" ", "%20") + "/pages/" + parent().par.Selectpage.eval() + "/index.html"'
+        )
+        webtop.par.active.expr = 'parent().par.Active'
+
+        # Create Null TOP and wire it up
+        out_top = panel.create(nullTOP, 'web_out_render')
+        out_top.nodeX = 150
+        out_top.nodeY = -500
+        out_top.inputConnectors[0].connect(webtop)
+
+        # Set panel background to the Null TOP
+        panel.par.top = './web_out_render'
+
+        # Set extension to reference the internal Text DAT
+        panel.par.extension1 = "me.op('panel_ext').module.WebUIPanelExt(me)"
+        panel.par.promoteextension1 = True
+
+        # Create custom Settings page
+        cpage = panel.appendCustomPage('Settings')
+        p_active = cpage.appendToggle('Active', label='Active')[0]
+        p1 = cpage.appendStr('Projectpath', label='Projectpath')[0]
+        p2 = cpage.appendStr('Selectpage',  label='Selectpage')[0]
+        p3 = cpage.appendStr('Webrendertop', label='Webrendertop')[0]
+
+        p_active.val = True
+        p1.val = project_path
+        p2.val = page_name
+        p3.val = 'web_page_path'
+
+        # Re-init extensions so panel_ext initialises and runs Setup()
+        self._reinitExtensions(panel)
+        print(f"[WebUI Bootstrap] Created panel COMP: {panel_name}")
 
     def _createStartupDAT(self):
-        """Creates the execute1 startup DAT."""
+        """Creates the execute1 startup DAT in the parent network."""
         parent_comp = self.ownerComp.parent()
         startup = parent_comp.op('execute1')
 
-        if not startup:
-            startup = parent_comp.create(td.executeDAT, 'execute1')
-            startup.nodeX = self.ownerComp.nodeX + 600
-            startup.nodeY = self.ownerComp.nodeY
-            
-            code = (
-                "def onStart():\n"
-                "    '''Registers all Web Render TOPs with the master on startup.'''\n"
-                "    master = op('web_UI')\n"
-                "    if not master or not hasattr(master.ext, 'WebUIMasterExt'):\n"
-                "        print('[WebUI Startup] Master extension not ready.')\n"
-                "        return\n\n"
-                "    master.ext.WebUIMasterExt.BuildParameters()\n\n"
-                "    # Find all panels and register them\n"
-                "    for comp in parent().findChildren(type=containerCOMP, depth=1):\n"
-                "        if comp.name.startswith('web_') and comp.name != 'web_UI':\n"
-                "            webtop_name = comp.par.Webrendertop.eval() if hasattr(comp.par, 'Webrendertop') else None\n"
-                "            if webtop_name:\n"
-                "                webtop = comp.op(webtop_name)\n"
-                "                if webtop:\n"
-                "                    master.ext.WebUIMasterExt.RegisterWebRenderTop(webtop.path)\n\n"
-                "    master.ext.WebUIMasterExt.PushAllToWeb()\n"
-                "    print('[WebUI Startup] Initialization complete.')\n"
-            )
-            startup.text = code
-            startup.par.start = True
-            print("[WebUI Bootstrap] Created execute1 startup DAT.")
-        else:
-            print("[WebUI Bootstrap] execute1 DAT already exists. Skipping creation.")
+        if startup:
+            print("[WebUI Bootstrap] execute1 DAT already exists. Skipping.")
+            return
+
+        startup = parent_comp.create(executeDAT, 'execute1')
+        startup.nodeX = self.ownerComp.nodeX + 700
+        startup.nodeY = self.ownerComp.nodeY
+
+        code = (
+            "def onStart():\n"
+            "    '''Registers all Web Render TOPs with the master on startup.'''\n"
+            "    master = op('web_UI')\n"
+            "    if not master or not hasattr(master.ext, 'WebUIMasterExt'):\n"
+            "        print('[WebUI Startup] Master extension not ready.')\n"
+            "        return\n\n"
+            "    master.ext.WebUIMasterExt.BuildParameters()\n\n"
+            "    # Auto-register all web_ panels with the master\n"
+            "    for comp in parent().findChildren(type=containerCOMP, depth=1):\n"
+            "        if comp.name.startswith('web_') and comp.name != 'web_UI':\n"
+            "            webtop_name = comp.par.Webrendertop.eval() if hasattr(comp.par, 'Webrendertop') else None\n"
+            "            if webtop_name:\n"
+            "                webtop = comp.op(webtop_name)\n"
+            "                if webtop:\n"
+            "                    master.ext.WebUIMasterExt.RegisterWebRenderTop(webtop.path)\n\n"
+            "    master.ext.WebUIMasterExt.PushAllToWeb()\n"
+            "    print('[WebUI Startup] Initialization complete.')\n"
+        )
+        startup.text = code
+        startup.par.start = True
+        print("[WebUI Bootstrap] Created execute1 startup DAT.")

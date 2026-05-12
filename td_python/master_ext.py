@@ -74,6 +74,8 @@ class WebUIMasterExt:
         if not par_exec:
             try:
                 par_exec = self.ownerComp.create(td.parameterexecuteDAT, 'parexec1')
+                par_exec.nodeX = 0
+                par_exec.nodeY = -150
                 print("[WebUI Master] Setup: parexec1 (Parameter Execute DAT) created.")
             except Exception as e:
                 print(f"[WebUI Master] Setup: Could not create parexec1: {e}")
@@ -118,32 +120,35 @@ class WebUIMasterExt:
         Auto-creates the shared WebSocket server for all panels.
         Listens on port 9980 and routes messages to the correct panel based on the message prefix.
         """
-        found_ws = self.ownerComp.findChildren(type=td.websocketDAT, name='ws_bridge', depth=1)
+        found_ws = self.ownerComp.findChildren(type=webserverDAT, name='ws_bridge', depth=1)
         ws_dat = found_ws[0] if found_ws else None
 
         if not ws_dat:
             try:
-                ws_dat = self.ownerComp.create(td.websocketDAT, 'ws_bridge')
-                ws_dat.par.networkprotocol = 'server'
+                ws_dat = self.ownerComp.create(webserverDAT, 'ws_bridge')
+                ws_dat.nodeX = 0
+                ws_dat.nodeY = -300
                 ws_dat.par.port = 9980
                 ws_dat.par.active = True
-                print("[WebUI Master] Setup: ws_bridge (WebSocket Server) created on port 9980.")
+                print("[WebUI Master] Setup: ws_bridge (Web Server DAT) created on port 9980.")
             except Exception as e:
                 print(f"[WebUI Master] Setup: Could not create ws_bridge: {e}")
 
-        found_cb = self.ownerComp.findChildren(type=td.textDAT, name='ws_callbacks', depth=1)
+        found_cb = self.ownerComp.findChildren(type=textDAT, name='ws_callbacks', depth=1)
         ws_cb = found_cb[0] if found_cb else None
 
         if not ws_cb and ws_dat:
             try:
-                ws_cb = self.ownerComp.create(td.textDAT, 'ws_callbacks')
+                ws_cb = self.ownerComp.create(textDAT, 'ws_callbacks')
+                ws_cb.nodeX = 150
+                ws_cb.nodeY = -300
                 _ws_cb_code = (
-                    "def onReceiveText(dat, rowIndex, message, bytes):\n"
+                    "def onWebSocketReceiveText(webServerDAT, client, message):\n"
                     "    # Format expected from JS: 'page_id|payload'\n"
                     "    if '|' in message:\n"
                     "        page_id, payload = message.split('|', 1)\n"
-                    "        # Master COMP is dat.parent(), Panel COMPs are at same level as Master\n"
-                    "        panel = dat.parent().parent().op('web_' + page_id)\n"
+                    "        # Master COMP is webServerDAT.parent(), Panel COMPs are at same level as Master\n"
+                    "        panel = webServerDAT.parent().parent().op('web_' + page_id)\n"
                     "        if panel and hasattr(panel.ext, 'WebUIPanelExt'):\n"
                     "            panel.ext.WebUIPanelExt.OnCefQuery(payload)\n"
                     "        else:\n"
