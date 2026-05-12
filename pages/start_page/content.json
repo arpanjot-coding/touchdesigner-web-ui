@@ -6,10 +6,22 @@
         "button_1": "ENTER THE GARAGE"
     },
     "positions": {
-        "title_1": { "x": 0, "y": 0 },
-        "title_2": { "x": 0, "y": 0 },
-        "main_text_1": { "x": 0, "y": 0 },
-        "button_1": { "x": 0, "y": 0 }
+        "title_1": {
+            "x": 0.17399999499320984,
+            "y": 0.0
+        },
+        "title_2": {
+            "x": 0,
+            "y": 0
+        },
+        "main_text_1": {
+            "x": 0.15800000727176666,
+            "y": 0.0
+        },
+        "button_1": {
+            "x": 0,
+            "y": 0
+        }
     },
     "animations": {
         "spinSpeed": "10s",

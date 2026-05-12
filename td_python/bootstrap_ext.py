@@ -29,10 +29,40 @@ class WebUIBootstrapExt:
         self.ownerComp = ownerComp
         print("[WebUI Bootstrap] Extension initialized.")
         run("args[0]._SetupParExec()", self, delayFrames=5, delayRef=ownerComp)
+        
+        # Initialize status to 0 (Idle)
+        self._set_chop_status(0)
 
     # ------------------------------------------------------------------ #
     #   INTERNAL SETUP
     # ------------------------------------------------------------------ #
+
+    def _set_chop_status(self, status_code):
+        """
+        Updates a Constant CHOP to reflect current build status.
+        0 = Idle, 1 = Processing, 2 = Success, 3 = Failure
+        """
+        try:
+            # Create Constant CHOP
+            status_chop = self.ownerComp.op('build_status')
+            if not status_chop:
+                status_chop = self.ownerComp.create(constantCHOP, 'build_status')
+                status_chop.nodeX = 0
+                status_chop.nodeY = -150
+                status_chop.par.name0 = 'status'
+                
+            # Create Out CHOP to expose the signal on the COMP's right side
+            out_chop = self.ownerComp.op('out_status')
+            if not out_chop:
+                out_chop = self.ownerComp.create(outCHOP, 'out_status')
+                out_chop.nodeX = 150
+                out_chop.nodeY = -150
+                out_chop.inputConnectors[0].connect(status_chop)
+                
+            # Set the value
+            status_chop.par.value0 = status_code
+        except Exception as e:
+            print(f"[WebUI Bootstrap] Could not update CHOP status: {e}")
 
     def _SetupParExec(self):
         """Auto-creates a Parameter Execute DAT to listen for the Build/Rebuild pulse buttons."""
@@ -125,48 +155,52 @@ class WebUIBootstrapExt:
 
     def Build(self):
         """Main entry point: Scans /pages/ and builds the full TD network."""
+        self._set_chop_status(1)  # 1 = Processing
         self._updateStatus("Starting build...")
 
-        if not hasattr(self.ownerComp.par, 'Projectpath'):
-            self._updateStatus("Error: Missing 'Projectpath' parameter.")
-            return
+        try:
+            if not hasattr(self.ownerComp.par, 'Projectpath'):
+                raise Exception("Missing 'Projectpath' parameter.")
 
-        project_path = self.ownerComp.par.Projectpath.eval()
-        if not project_path:
-            self._updateStatus("Error: Projectpath is empty.")
-            return
+            project_path = self.ownerComp.par.Projectpath.eval()
+            if not project_path:
+                raise Exception("Projectpath is empty.")
 
-        if not os.path.exists(project_path):
-            self._updateStatus(f"Error: Path not found: {project_path}")
-            return
+            if not os.path.exists(project_path):
+                raise Exception(f"Path not found: {project_path}")
 
-        pages = self._scanPages(project_path)
-        if not pages:
-            self._updateStatus(f"Error: No pages found in {os.path.join(project_path, 'pages')}")
-            return
+            pages = self._scanPages(project_path)
+            if not pages:
+                raise Exception(f"No pages found in {os.path.join(project_path, 'pages')}")
 
-        self._updateStatus(f"Found {len(pages)} pages: {', '.join(pages)}. Building...")
+            self._updateStatus(f"Found {len(pages)} pages: {', '.join(pages)}. Building...")
 
-        # 1. Create Master COMP
-        self._createMasterComp(project_path)
+            # 1. Create Master COMP
+            self._createMasterComp(project_path)
 
-        # 2. Create Panel COMPs for each page
-        for page in pages:
-            self._createPanelComp(project_path, page)
+            # 2. Create Panel COMPs for each page
+            for page in pages:
+                self._createPanelComp(project_path, page)
 
-        # 3. Create Startup DAT
-        self._createStartupDAT()
-        
-        # 4. Create Output Switch TOP
-        self._createOutputSwitch(pages)
+            # 3. Create Startup DAT
+            self._createStartupDAT()
+            
+            # 4. Create Output Switch TOP
+            self._createOutputSwitch(pages)
 
-        # 5. Create Button Merge DAT and Execute
-        self._createButtonMerge(pages)
+            # 5. Create Button Merge DAT and Execute
+            self._createButtonMerge(pages)
 
-        self._updateStatus(f"Success! Built master + {len(pages)} panels + Switch TOP + Button Merge.")
+            self._updateStatus(f"Success! Built master + {len(pages)} panels + Switch TOP + Button Merge.")
+            self._set_chop_status(2)  # 2 = Success
+            
+        except Exception as e:
+            self._updateStatus(f"Error: {e}")
+            self._set_chop_status(3)  # 3 = Failure
 
     def Rebuild(self):
         """Destroys all auto-created operators and runs Build() from scratch."""
+        self._set_chop_status(1)  # 1 = Processing
         self._updateStatus("Rebuilding...")
         parent_comp = self.ownerComp.parent()
 

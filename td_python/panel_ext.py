@@ -515,48 +515,8 @@ class WebUIPanelExt:
                 par_bg[0].default = 'inherit'
                 par_bg[0].val = 'inherit'
 
-            # Components display (read-only info)
-            components = schema_dict.get('components', [])
-            if components:
-                comp_list = ', '.join([f"{c['type']}({c['id']})" for c in components])
-                par_info = settings_page.appendStr(
-                    'Componentlist',
-                    label='Components (Read-Only)'
-                )
-                if len(par_info) > 0:
-                    par_info[0].default = comp_list
-                    par_info[0].val = comp_list
-                    par_info[0].readOnly = True
-
-            # =================== BUTTONS PAGE ============================ #
-            buttons_page = self.ownerComp.appendCustomPage('Buttons')
+            # ============================================================= #
             
-            # Pulse: fires every time ANY button is clicked
-            buttons_page.appendPulse(
-                'Buttonpressed',
-                label='Button Pressed'
-            )
-            
-            # Read-only: shows the data-td-id of the last clicked button
-            par_bid = buttons_page.appendStr(
-                'Lastbuttonid',
-                label='Last Button ID (Read-Only)'
-            )
-            if len(par_bid) > 0:
-                par_bid[0].default = ''
-                par_bid[0].val = ''
-                par_bid[0].readOnly = True
-            
-            # Read-only: shows the target page name (empty for pulse-only buttons)
-            par_tp = buttons_page.appendStr(
-                'Targetpage',
-                label='Target Page (Read-Only)'
-            )
-            if len(par_tp) > 0:
-                par_tp[0].default = ''
-                par_tp[0].val = ''
-                par_tp[0].readOnly = True
-
             print(f"[WebUI Panel] Built {len(all_ids)} content params, "
                   f"{len(all_ids)} position pairs, "
                   f"{len(anim_data)} animation params, "
@@ -790,20 +750,6 @@ class WebUIPanelExt:
                 b_dat.clear()
                 b_dat.appendRow(['button_id', 'action', 'target_page', 'page_index'])
                 b_dat.appendRow([button_id, action, target_page, page_index])
-            
-            # Update the read-only parameters so TD can see what was pressed
-            self._suppress_callbacks = True
-            try:
-                if hasattr(self.ownerComp.par, 'Lastbuttonid'):
-                    self.ownerComp.par.Lastbuttonid = button_id
-                if hasattr(self.ownerComp.par, 'Targetpage'):
-                    self.ownerComp.par.Targetpage = target_page
-            finally:
-                self._suppress_callbacks = False
-            
-            # Pulse the button-pressed parameter
-            if hasattr(self.ownerComp.par, 'Buttonpressed'):
-                self.ownerComp.par.Buttonpressed.pulse()
 
         elif request.startswith("tab_changed:"):
             parts = request.split(":")
