@@ -300,13 +300,13 @@ class WebUIBootstrapExt:
             # 3. Create Startup DAT
             self._createStartupDAT()
             
-            # 4. Create Output Switch TOP
-            self._createOutputSwitch(pages)
+            # 4. Create Transition COMP
+            self._createTransitionComp(pages)
 
             # 5. Create Button Merge DAT and Execute
             self._createButtonMerge(pages)
 
-            self._updateStatus(f"Success! Built master + {len(pages)} panels + Switch TOP + Button Merge.")
+            self._updateStatus(f"Success! Built master + {len(pages)} panels + Transition COMP + Button Merge.")
             self._set_chop_status(2)  # 2 = Success
             
         except Exception as e:
@@ -342,11 +342,17 @@ class WebUIBootstrapExt:
             startup.destroy()
             print("[WebUI Bootstrap] Destroyed execute1")
 
-        # Destroy switch TOP
+        # Destroy switch TOP (legacy)
         switch = parent_comp.op('Web_Output')
         if switch:
             switch.destroy()
             print("[WebUI Bootstrap] Destroyed Web_Output")
+
+        # Destroy transition COMP
+        trans = parent_comp.op('transition')
+        if trans:
+            trans.destroy()
+            print("[WebUI Bootstrap] Destroyed transition")
 
         # Destroy button tracking nodes
         btn_table = parent_comp.op('Last_Button_Press')
@@ -535,34 +541,81 @@ class WebUIBootstrapExt:
         startup.par.start = True
         print("[WebUI Bootstrap] Created execute1 startup DAT.")
 
-    def _createOutputSwitch(self, pages):
-        """Creates a Switch TOP to select between the panel COMPs."""
+    def _createTransitionComp(self, pages):
+        """
+        Creates a 'transition' Container COMP that manages all page TOPs
+        with animated transitions. Replaces the legacy Web_Output Switch TOP.
+        """
         parent_comp = self.ownerComp.parent()
-        switch_name = 'Web_Output'
-        switch = parent_comp.op(switch_name)
+        trans_name  = 'transition'
+        trans       = parent_comp.op(trans_name)
 
-        if switch:
-            print(f"[WebUI Bootstrap] Switch TOP '{switch_name}' already exists. Skipping.")
+        if trans:
+            print(f"[WebUI Bootstrap] Transition COMP '{trans_name}' already exists. Skipping.")
             return
 
-        switch = parent_comp.create(switchTOP, switch_name)
-        switch.nodeX = self.ownerComp.nodeX + 700
-        switch.nodeY = self.ownerComp.nodeY - 300
+        # Create the Container COMP
+        trans = parent_comp.create(containerCOMP, trans_name)
+        trans.nodeX = self.ownerComp.nodeX + 700
+        trans.nodeY = self.ownerComp.nodeY - 300
 
-        # Wire all panels into the switch
+        # Inject transition_ext.py as a Text DAT synced to disk
+        project_path = self.ownerComp.par.Projectpath.eval()
+        ext_dat = trans.create(textDAT, 'transition_ext')
+        script_path = os.path.join(project_path, 'td_python', 'transition_ext.py')
+        if os.path.exists(script_path):
+            ext_dat.par.file = script_path
+            ext_dat.par.syncfile = True
+            ext_dat.par.loadonstart = True
+        else:
+            code = self._readScript(project_path, 'transition_ext.py')
+            if code:
+                ext_dat.text = code
+
+        # Wire extension
+        trans.par.extension1 = "me.op('transition_ext').module.WebUITransitionExt(me)"
+        trans.par.promoteextension1 = True
+
+        # Wire all page panel TOP outputs into the transition COMP.
+        # FIX: Use panel.outputConnectors[0].connect(trans) — the transition COMP
+        # has no In TOPs yet (they're built later by the extension's Build() method),
+        # so trans.inputConnectors[i] raises IndexError.
+        # Connecting FROM the panel output auto-assigns to the next available input.
         for i, page in enumerate(pages):
             panel = parent_comp.op(f'web_{page}')
             if panel and len(panel.outputConnectors) > 0:
-                switch.inputConnectors[i].connect(panel.outputConnectors[0])
+                try:
+                    panel.outputConnectors[0].connect(trans)
+                    print(f"[WebUI Bootstrap] Wired {panel.name} → transition input {i}")
+                except Exception as e:
+                    print(f"[WebUI Bootstrap] Could not wire {page} to transition: {e}")
 
-        # Enable the viewer and the network background display (blue dot)
-        switch.viewer = True
+        # Wire Last_Button_Press DAT into transition COMP DAT input 0
+        # BUG FIX: use full op paths — parent() inside run() resolves to wrong context
+        trans_path  = trans.path
+        parent_path = parent_comp.path
+        run(
+            f"_t = op('{trans_path}'); _d = op('{parent_path}').op('Last_Button_Press');\n"
+            f"_d.outputConnectors[0].connect(_t) if _t and _d else None",
+            delayFrames=45, delayRef=trans
+        )
+
+        # Re-init so the extension loads and creates custom pars
+        self._reinitExtensions(trans)
+
+        # Pulse Build after extensions are ready
+        run(
+            "if hasattr(args[0].ext, 'WebUITransitionExt'): args[0].ext.WebUITransitionExt.Build()",
+            trans, delayFrames=60, delayRef=trans
+        )
+
+        trans.viewer = True
         try:
-            switch.display = True
-        except Exception as e:
-            print(f"[WebUI Bootstrap] Could not set display flag: {e}")
-        
-        print(f"[WebUI Bootstrap] Created switch TOP: {switch_name}")
+            trans.display = True
+        except Exception:
+            pass
+
+        print(f"[WebUI Bootstrap] Created transition COMP: {trans_name}")
 
     def _createButtonMerge(self, pages):
         """Creates a central DAT Execute script for handling global button presses."""
@@ -606,10 +659,10 @@ class WebUIBootstrapExt:
                 "        \n"
                 "        # page_index will be '-1' if not found. Check if it's a valid digit (0, 1, 2...)\n"
                 "        if action == 'page' and page_index.isdigit():\n"
-                "            # Automatically switch the main output if it's a page navigation button\n"
-                "            switch = parent().op('Web_Output')\n"
-                "            if switch:\n"
-                "                switch.par.index = int(page_index)\n"
+                "            # Route navigation through the transition COMP\n"
+                "            trans = parent().op('transition')\n"
+                "            if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                "                trans.ext.WebUITransitionExt.GoToPage(int(page_index))\n"
                 "    return\n"
             )
             btn_exec.text = code
