@@ -65,7 +65,7 @@
 }
 
 .td-timeline-content {
-    padding: 20px 30px;
+    padding: clamp(12px, 2.5vw, 20px) clamp(16px, 3vw, 30px);
     background: var(--td-bg-surface);
     position: relative;
     border-radius: 12px;
@@ -91,4 +91,29 @@
     font-family: var(--td-font-heading);
     font-size: 0.8rem;
     margin-bottom: 1rem;
+}
+
+/* Responsive adjustments for smaller screens */
+@media (max-width: 600px) {
+    .td-timeline::after {
+        left: 20px;
+    }
+
+    .td-timeline-item {
+        width: 100%;
+        padding-left: 60px;
+        padding-right: 20px;
+    }
+
+    .td-timeline-item.right {
+        left: 0;
+    }
+
+    .td-timeline-item::after {
+        left: 10px;
+    }
+
+    .td-timeline-item.right::after {
+        left: 10px;
+    }
 }

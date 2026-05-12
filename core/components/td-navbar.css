@@ -25,12 +25,12 @@
 }
 
 .td-nav-logo img {
-    height: 40px;
+    height: clamp(24px, 4vw, 40px);
 }
 
 .td-nav-logo span {
     font-family: var(--td-font-heading);
-    font-size: 1.2rem;
+    font-size: clamp(0.85rem, 1.5vw + 0.5rem, 1.2rem);
     color: var(--td-text-primary);
     text-transform: uppercase;
     letter-spacing: 1px;
@@ -38,7 +38,8 @@
 
 .td-nav-links {
     display: flex;
-    gap: 2rem;
+    gap: clamp(1rem, 3vw, 2rem);
+    flex-wrap: wrap;
 }
 
 .td-nav-link {
@@ -55,4 +56,12 @@
 .td-nav-link.active {
     color: var(--td-accent-primary);
     text-shadow: 0 0 10px rgba(0, 161, 155, 0.5);
+}
+
+/* Responsive adjustments for smaller screens */
+@media (max-width: 480px) {
+    .td-navbar {
+        flex-direction: column;
+        gap: 1rem;
+    }
 }

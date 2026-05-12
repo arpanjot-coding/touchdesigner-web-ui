@@ -15,12 +15,19 @@
     border-bottom: 2px solid var(--td-accent-secondary);
     margin-bottom: 2rem;
     gap: 1rem;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+
+.td-tab-headers::-webkit-scrollbar {
+    display: none;
 }
 
 .td-tab-header {
-    padding: 1rem 2rem;
+    padding: clamp(0.5rem, 2vw, 1rem) clamp(1rem, 3vw, 2rem);
     font-family: var(--td-font-heading);
-    font-size: 1.1rem;
+    font-size: clamp(0.9rem, 1.5vw + 0.5rem, 1.1rem);
     color: var(--td-text-secondary);
     text-transform: uppercase;
     cursor: pointer;

@@ -5,6 +5,8 @@
  * These styles define the layout for Page One.
  */
 
+@import url('../../core/components/_components.css');
+
 .header-section {
     text-align: center;
     margin-bottom: 2rem;
@@ -22,13 +24,13 @@
 /* 
  * CONTENT GRID: 
  * Uses CSS Grid to automatically split the panel into two equal columns.
- * It will fluidly adjust if more content is added./* 
+ * It will fluidly adjust if more content is added.
  * The main container for the two-column cards 
  */
 .content-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 2rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+    gap: clamp(1rem, 3vw, 2rem);
     width: 100%;
 }
 

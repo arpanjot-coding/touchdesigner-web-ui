@@ -24,18 +24,18 @@
     /* 
      * FLUID BASE SIZE: 
      * The JS injects the raw value (e.g. 16px) into --td-base-font-size-value.
-     * We then use clamp() so that on small screens it shrinks to 14px, 
+     * We then use clamp() so that on small screens it shrinks to ~12px, 
      * on massive screens it respects the user's choice, and in between it scales fluidly.
      */
     --td-base-font-size-value: 16px;
-    --td-base-font-size: clamp(14px, 1vw + 10px, var(--td-base-font-size-value));
+    --td-base-font-size: clamp(12px, 1.5vw + 8px, var(--td-base-font-size-value));
     
     /* 
      * FLUID HEADER SIZE: 
      * Direct control over the main H1 size, scaling fluidly.
      */
     --td-header-font-size-value: 36px;
-    --td-header-font-size: clamp(24px, 3vw + 10px, var(--td-header-font-size-value));
+    --td-header-font-size: clamp(20px, 4vw + 12px, var(--td-header-font-size-value));
 
     /* SCALE RATIO: Determines how much smaller H2 and H3 are compared to H1. */
     --td-scale-ratio: 0.8;
@@ -84,7 +84,7 @@ body {
     display: flex;
     flex-direction: column;
     justify-content: space-between;
-    padding: 2rem 0;
+    padding: clamp(1rem, 4vh, 2rem) 0;
 }
 
 /**
@@ -158,7 +158,7 @@ p {
     font-family: var(--td-font-heading);
     font-size: var(--td-base-font-size);
     font-weight: 700;
-    padding: 1rem 3rem;
+    padding: clamp(0.75rem, 2vw, 1rem) clamp(1.5rem, 4vw, 3rem);
     border: 2px solid var(--td-accent-primary);
     border-radius: 50px;
     cursor: pointer;

@@ -8,8 +8,8 @@
     display: flex;
     flex-wrap: wrap;
     justify-content: center;
-    gap: 4rem;
-    margin: 2rem 0;
+    gap: clamp(1.5rem, 5vw, 4rem);
+    margin: clamp(1rem, 4vw, 2rem) 0;
 }
 
 .td-stat-counter {
@@ -21,7 +21,7 @@
 
 .td-stat-value {
     font-family: var(--td-font-heading);
-    font-size: calc(var(--td-header-font-size) * 1.5);
+    font-size: clamp(2rem, 5vw + 1rem, calc(var(--td-header-font-size) * 1.5));
     font-weight: 900;
     color: var(--td-text-primary);
     text-shadow: 0 0 15px var(--td-accent-primary);
