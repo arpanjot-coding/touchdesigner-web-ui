@@ -32,7 +32,7 @@
         "config": {
             "color": "#E6E6E6",
             "effectOpacity": 1.0,
-            "effect": "animated_circle"
+            "effect": "example_gradient"
         }
     }
 }

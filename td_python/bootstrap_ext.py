@@ -171,6 +171,7 @@ class WebUIBootstrapExt:
         except Exception:
             pass
 
+
     # ------------------------------------------------------------------ #
     #   SCANNING
     # ------------------------------------------------------------------ #
@@ -746,107 +747,10 @@ class WebUIBootstrapExt:
             except Exception as e:
                 print(f"[WebUI Bootstrap] Could not create touch_exec: {e}")
 
-        # Always update code + settings (fixes stale code from previous builds)
+        # Always update code + settings — read from touch_exec.py on disk
         if touch_exec:
-            _touch_code = (
-                "# ── Centralised mouse router ──\n"
-                "# Routes mouse + clicks to the active Web Render TOP.\n"
-                "# Click state is tracked via onValueChange on the 'select' channel\n"
-                "# (most reliable — guaranteed to fire since mouse movement works).\n"
-                "\n"
-                "def _get_web_top():\n"
-                "    trans = parent().op('transitions')\n"
-                "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                "        return trans.ext.WebUITransitionExt.GetActiveWebTop()\n"
-                "    return None\n"
-                "\n"
-                "def _reset_idle():\n"
-                "    trans = parent().op('transitions')\n"
-                "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                "        trans.ext.WebUITransitionExt.ResetIdleTimer()\n"
-                "\n"
-                "def _get_click():\n"
-                "    '''Read current click state from the select channel.'''\n"
-                "    try:\n"
-                "        return int(op('out_touch')['select'][0])\n"
-                "    except:\n"
-                "        return 0\n"
-                "\n"
-                "def onValueChange(channel, sampleIndex, val, prev):\n"
-                "    if channel.name == 'select':\n"
-                "        # Click down (val=1) or click up (val=0)\n"
-                "        wt = _get_web_top()\n"
-                "        if wt:\n"
-                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                "                             op('out_touch')['insidev'][0],\n"
-                "                             left=int(val))\n"
-                "        if val:\n"
-                "            _reset_idle()\n"
-                "        # Haptic Feedback logic\n"
-                "        hf = parent().op('haptic_feedback')\n"
-                "        if hf:\n"
-                "            web_ui = parent().op('web_UI')\n"
-                "            if web_ui and hasattr(web_ui.par, 'Hapticenabled') and web_ui.par.Hapticenabled.eval():\n"
-                "                try:\n"
-                "                    hf.par.value0 = int(val)\n"
-                "                except:\n"
-                "                    pass\n"
-                "            elif val == 0:\n"
-                "                try:\n"
-                "                    hf.par.value0 = 0\n"
-                "                except:\n"
-                "                    pass\n"
-                "    elif channel.name in ('insideu', 'insidev'):\n"
-                "        wt = _get_web_top()\n"
-                "        if wt:\n"
-                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                "                             op('out_touch')['insidev'][0],\n"
-                "                             left=_get_click())\n"
-                "    elif channel.name == 'rollu':\n"
-                "        wt = _get_web_top()\n"
-                "        if wt and val != prev:\n"
-                "            delta = int((val - prev) * 120)\n"
-                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                "                             op('out_touch')['insidev'][0],\n"
-                "                             left=_get_click(), wheel=delta)\n"
-                "        _reset_idle()\n"
-                "    return\n"
-                "\n"
-                "# Backup callbacks — onValueChange handles clicks above,\n"
-                "# but these fire too if the offtoon/ontooff flags are set.\n"
-                "def onOffToOn(channel, sampleIndex, val, prev):\n"
-                "    if channel.name == 'select':\n"
-                "        wt = _get_web_top()\n"
-                "        if wt:\n"
-                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                "                             op('out_touch')['insidev'][0], left=1)\n"
-                "        _reset_idle()\n"
-                "        # Haptic Feedback logic fallback\n"
-                "        hf = parent().op('haptic_feedback')\n"
-                "        if hf:\n"
-                "            web_ui = parent().op('web_UI')\n"
-                "            if web_ui and hasattr(web_ui.par, 'Hapticenabled') and web_ui.par.Hapticenabled.eval():\n"
-                "                try:\n"
-                "                    hf.par.value0 = 1\n"
-                "                except:\n"
-                "                    pass\n"
-                "    return\n"
-                "\n"
-                "def onOnToOff(channel, sampleIndex, val, prev):\n"
-                "    if channel.name == 'select':\n"
-                "        wt = _get_web_top()\n"
-                "        if wt:\n"
-                "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
-                "                             op('out_touch')['insidev'][0], left=0)\n"
-                "        # Haptic Feedback logic fallback\n"
-                "        hf = parent().op('haptic_feedback')\n"
-                "        if hf:\n"
-                "            try:\n"
-                "                hf.par.value0 = 0\n"
-                "            except:\n"
-                "                pass\n"
-                "    return\n"
-            )
+            _project_path = self.ownerComp.par.Projectpath.eval()
+            _touch_code = self._readScript(_project_path, 'touch_exec.py') or ''
             touch_exec.text = _touch_code
             # Set/refresh CHOP reference (try both parameter name variants)
             try: touch_exec.par.chop = 'out_touch'
@@ -864,7 +768,7 @@ class WebUIBootstrapExt:
                     setattr(touch_exec.par, _flag, False)
                 except Exception:
                     pass
-            print("[WebUI Bootstrap] touch_exec code + settings refreshed.")
+            print("[WebUI Bootstrap] touch_exec code refreshed from touch_exec.py.")
 
         # ── Keyboard In DAT: captures keyboard events ──
         key_in = parent_comp.op('key_in')
@@ -898,42 +802,17 @@ class WebUIBootstrapExt:
                     key_exec.par.tablechange = True
                 except Exception:
                     pass
-                _key_code = (
-                    "# ── Centralised keyboard router ──\n"
-                    "# Uses transition.GetActiveWebTop() to find the active Web Render TOP.\n"
-                    "# No sort logic — the transition extension handles page resolution.\n"
-                    "\n"
-                    "def _get_web_top():\n"
-                    "    trans = parent().op('transitions')\n"
-                    "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                    "        return trans.ext.WebUITransitionExt.GetActiveWebTop()\n"
-                    "    return None\n"
-                    "\n"
-                    "def onTableChange(dat):\n"
-                    "    # Forward the most recent key event to the active Web Render TOP\n"
-                    "    wt = _get_web_top()\n"
-                    "    if not wt or dat.numRows < 2:\n"
-                    "        return\n"
-                    "    try:\n"
-                    "        row = dat.numRows - 1\n"
-                    "        key     = dat[row, 'key'].val if dat.cell(row, 'key') else ''\n"
-                    "        char    = dat[row, 'character'].val if dat.cell(row, 'character') else ''\n"
-                    "        state   = int(dat[row, 'state'].val) if dat.cell(row, 'state') else 0\n"
-                    "        shift   = int(dat[row, 'shift'].val) if dat.cell(row, 'shift') else 0\n"
-                    "        alt     = int(dat[row, 'alt'].val) if dat.cell(row, 'alt') else 0\n"
-                    "        ctrl    = int(dat[row, 'ctrl'].val) if dat.cell(row, 'ctrl') else 0\n"
-                    "        if key:\n"
-                    "            wt.sendKey(key, char=char,\n"
-                    "                       shift=bool(shift), alt=bool(alt),\n"
-                    "                       ctrl=bool(ctrl))\n"
-                    "    except Exception as e:\n"
-                    "        print(f'[Touch] Key forward error: {e}')\n"
-                    "    return\n"
-                )
-                key_exec.text = _key_code
                 print("[WebUI Bootstrap] Created key_exec (DAT Execute)")
             except Exception as e:
                 print(f"[WebUI Bootstrap] Could not create key_exec: {e}")
+
+        # Always update code from disk (same pattern as touch_exec)
+        if key_exec:
+            _project_path = self.ownerComp.par.Projectpath.eval()
+            _key_code = self._readScript(_project_path, 'key_exec.py') or ''
+            key_exec.text = _key_code
+            print("[WebUI Bootstrap] key_exec code refreshed from key_exec.py.")
+
 
         print("[WebUI Bootstrap] Touch chain created (mouse + keyboard).")
 
@@ -1108,181 +987,19 @@ class WebUIBootstrapExt:
 
         # No custom resolution parameters — TOPs read from parent container directly
 
-        # ── Create example effects ──
-        self._createExampleEffect(bg_effects)
-        self._createAnimatedCircleEffect(bg_effects)
-
+        # ── Init extension, then let it build its own example effects ──
         self._reinitExtensions(bg_effects)
-        print("[WebUI Bootstrap] Created bg_effects container with example effects.")
-
-    def _createExampleEffect(self, bg_effects):
-        """Creates a colorful gradient effect inside bg_effects as a template.
-
-        Chain: [ramp1] → [level1] → [out1]
-        Gradient: vibrant red → deep purple (clearly visible on black or white).
-        """
-        example = bg_effects.op('example_gradient')
-        if example:
-            return  # Already exists
-
-        example = bg_effects.create(baseCOMP, 'example_gradient')
-        example.nodeX = 0
-        example.nodeY = 0
-
-        # Ramp TOP — generates a colorful diagonal gradient
-        ramp = example.create(rampTOP, 'ramp1')
-        ramp.nodeX = 0
-        ramp.nodeY = 0
-        # Resolution: read directly from the plugin container (web_plugIn)
-        try:
-            ramp.par.resolutionw.expr = "parent().parent().parent().width"
-            ramp.par.resolutionh.expr = "parent().parent().parent().height"
-        except Exception:
-            pass
-        # Make it a diagonal ramp (type=Diagonal if available, else angle)
-        try:
-            ramp.par.type = 'diagonal'
-        except Exception:
-            pass
-        # Set colorful ramp keys: vibrant red (#E63946) → deep purple (#6A0572)
-        try:
-            # Position 0: vibrant red
-            ramp.par.color1r = 0.9
-            ramp.par.color1g = 0.22
-            ramp.par.color1b = 0.27
-            # Position 1: deep purple
-            ramp.par.color2r = 0.42
-            ramp.par.color2g = 0.02
-            ramp.par.color2b = 0.45
-        except Exception:
-            pass
-
-        # Level TOP — allows opacity/brightness control
-        level = example.create(levelTOP, 'level1')
-        level.nodeX = 200
-        level.nodeY = 0
-        level.inputConnectors[0].connect(ramp)
-
-        # Out TOP — the required output contract
-        out = example.create(outTOP, 'out1')
-        out.nodeX = 400
-        out.nodeY = 0
-        out.inputConnectors[0].connect(level)
-
-    def _createAnimatedCircleEffect(self, bg_effects):
-        """Creates an animated 'edge glow' effect inside bg_effects.
-
-        Chain:
-          [circle1] ─────────────────────────────→ [displace1] → [edge1] → [level1] → [out1]
-          [noise1]  (animated t=absTime.seconds) →/
-
-        - circle1 : white circle on black, dynamic resolution
-        - noise1  : animated noise used as displacement map
-        - displace1: warps the circle with noise for organic movement
-        - edge1   : extracts glowing edge from the displaced shape
-        - level1  : brightness / colour control
-        - out1    : required output connector
-        """
-        comp_name = 'animated_circle'
-        if bg_effects.op(comp_name):
-            return  # Already exists
-
-        effect = bg_effects.create(baseCOMP, comp_name)
-        effect.nodeX = 250
-        effect.nodeY = 0
+        bg_effects_path = bg_effects.path
+        run(
+            f"_bg = op('{bg_effects_path}')\n"
+            f"if _bg and hasattr(_bg.ext, 'BgEffectContainerExt'):\n"
+            f"    _bg.ext.BgEffectContainerExt.BuildExamples()\n"
+            f"    print('[WebUI Bootstrap] bg_effects example effects built.')\n",
+            delayFrames=5, delayRef=bg_effects
+        )
+        print("[WebUI Bootstrap] Created bg_effects container.")
 
 
-        # ── Resolution expression helper ──────────────────────────────
-        def _setRes(top):
-            # Resolution: read directly from the plugin container (web_plugIn)
-            try:
-                top.par.resolutionw.expr = "parent().parent().parent().width"
-                top.par.resolutionh.expr = "parent().parent().parent().height"
-            except Exception:
-                pass
-
-        # ── Circle TOP ───────────────────────────────────────────────
-        circle = effect.create(circleTOP, 'circle1')
-        circle.nodeX = 0
-        circle.nodeY = 0
-        try:
-            circle.par.fillr = 1.0
-            circle.par.fillg = 1.0
-            circle.par.fillb = 1.0
-            circle.par.filla = 1.0
-            circle.par.radius1 = 0.35
-            circle.par.radius2 = 0.35
-        except Exception:
-            pass
-        _setRes(circle)
-
-        # ── Noise TOP (displacement map, animated) ───────────────────
-        noise = effect.create(noiseTOP, 'noise1')
-        noise.nodeX = 0
-        noise.nodeY = -200
-        try:
-            noise.par.period = 0.4
-            noise.par.harmonics = 4
-            noise.par.t.expr   = "absTime.seconds * 0.3"
-        except Exception:
-            pass
-        _setRes(noise)
-
-        # ── Displace TOP ─────────────────────────────────────────────
-        displace = effect.create(displaceTOP, 'displace1')
-        displace.nodeX = 200
-        displace.nodeY = 0
-        try:
-            displace.par.displacex = 0.04
-            displace.par.displacey = 0.04
-        except Exception:
-            pass
-        try:
-            displace.inputConnectors[0].connect(circle)
-            displace.inputConnectors[1].connect(noise)
-        except Exception:
-            pass
-
-        # ── Edge TOP ─────────────────────────────────────────────────
-        edge = effect.create(edgeTOP, 'edge1')
-        edge.nodeX = 400
-        edge.nodeY = 0
-        try:
-            edge.par.edgewidth = 0.012
-            edge.par.edger = 1.0
-            edge.par.edgeg = 0.2
-            edge.par.edgeb = 0.1
-        except Exception:
-            pass
-        try:
-            edge.inputConnectors[0].connect(displace)
-        except Exception:
-            pass
-
-        # ── Level TOP ────────────────────────────────────────────────
-        level = effect.create(levelTOP, 'level1')
-        level.nodeX = 600
-        level.nodeY = 0
-        try:
-            level.par.opacity = 1.0
-            level.par.brightness = 1.0
-        except Exception:
-            pass
-        try:
-            level.inputConnectors[0].connect(edge)
-        except Exception:
-            pass
-
-        # ── Out TOP ──────────────────────────────────────────────────
-        out = effect.create(outTOP, 'out1')
-        out.nodeX = 800
-        out.nodeY = 0
-        try:
-            out.inputConnectors[0].connect(level)
-        except Exception:
-            pass
-
-        print(f"[WebUI Bootstrap] Created '{comp_name}' animated effect.")
 
     def _createMasterComp(self, project_path):
         """Creates the web_UI master COMP if it doesn't exist."""
@@ -1454,32 +1171,20 @@ class WebUIBootstrapExt:
         if startup:
             startup.nodeX = self.ownerComp.nodeX + 200
             startup.nodeY = self.ownerComp.nodeY + 150
-            print("[WebUI Bootstrap] execute1 DAT already exists. Skipping.")
+            # Always refresh code from disk (same pattern as touch_exec)
+            project_path = self.ownerComp.par.Projectpath.eval()
+            code = self._readScript(project_path, 'startup.py') or ''
+            startup.text = code
+            print("[WebUI Bootstrap] execute1 code refreshed from startup.py.")
             return
 
         startup = parent_comp.create(executeDAT, 'execute1')
         startup.nodeX = self.ownerComp.nodeX + 200
         startup.nodeY = self.ownerComp.nodeY + 150
 
-        code = (
-            "def onStart():\n"
-            "    '''Registers all Web Render TOPs with the master on startup.'''\n"
-            "    master = op('web_UI')\n"
-            "    if not master or not hasattr(master.ext, 'WebUIMasterExt'):\n"
-            "        print('[WebUI Startup] Master extension not ready.')\n"
-            "        return\n\n"
-            "    master.ext.WebUIMasterExt.BuildParameters()\n\n"
-            "    # Auto-register all web_ panels with the master\n"
-            "    for comp in parent().findChildren(depth=1):\n"
-            "        if comp.name.startswith('web_') and comp.name != 'web_UI':\n"
-            "            webtop_name = comp.par.Webrendertop.eval() if hasattr(comp.par, 'Webrendertop') else None\n"
-            "            if webtop_name:\n"
-            "                webtop = comp.op(webtop_name)\n"
-            "                if webtop:\n"
-            "                    master.ext.WebUIMasterExt.RegisterWebRenderTop(webtop.path)\n\n"
-            "    master.ext.WebUIMasterExt.PushAllToWeb()\n"
-            "    print('[WebUI Startup] Initialization complete.')\n"
-        )
+        # Read startup logic from startup.py on disk
+        project_path = self.ownerComp.par.Projectpath.eval()
+        code = self._readScript(project_path, 'startup.py') or ''
         startup.text = code
         startup.par.start = True
         print("[WebUI Bootstrap] Created execute1 startup DAT.")
@@ -1591,7 +1296,7 @@ class WebUIBootstrapExt:
           [transition_effect_ext]  (Text DAT — synced to disk)
           X=0, Y=-200
 
-          [iris_wipe/]            (baseCOMP — template effect)
+          [iris_wipe_example/]    (baseCOMP — template effect)
             ├── select_current    (Select TOP)
             ├── select_next       (Select TOP)
             ├── select_fraction   (Select CHOP)
@@ -1635,181 +1340,19 @@ class WebUIBootstrapExt:
         te.par.extension1 = "me.op('transition_effect_ext').module.TransitionEffectContainerExt(me)"
         te.par.promoteextension1 = True
 
-        # ── Create example effects ──
-        self._createIrisWipeEffect(te)
-        self._createPixelateEffect(te)
-
+        # ── Init extension, then let it build its own example effects ──
         self._reinitExtensions(te)
-        print("[WebUI Bootstrap] Created transition_effects container with example effects.")
+        te_path = te.path
+        run(
+            f"_te = op('{te_path}')\n"
+            f"if _te and hasattr(_te.ext, 'TransitionEffectContainerExt'):\n"
+            f"    _te.ext.TransitionEffectContainerExt.BuildExamples()\n"
+            f"    print('[WebUI Bootstrap] transition_effects example effects built.')\n",
+            delayFrames=5, delayRef=te
+        )
+        print("[WebUI Bootstrap] Created transition_effects container.")
 
-    def _createIrisWipeEffect(self, container):
-        """Creates an iris wipe effect inside transition_effects.
 
-        Chain:
-          [select_current] ─────────────────→ [iris_matte] → [out1]
-          [select_next]    ─────────────────→/
-          [circle_mask]    (radius by frac) →/
-
-        select_fraction (Select CHOP) drives circle_mask radius.
-        """
-        comp_name = 'iris_wipe'
-        if container.op(comp_name):
-            return  # Already exists
-
-        effect = container.create(baseCOMP, comp_name)
-        effect.nodeX = 0
-        effect.nodeY = 0
-
-        # ── Resolution expression helper ──
-        def _setRes(top):
-            try:
-                top.par.resolutionw.expr = "parent().parent().parent().width"
-                top.par.resolutionh.expr = "parent().parent().parent().height"
-            except Exception:
-                pass
-
-        # ── Select TOPs: read pages from transitions COMP ──
-        sel_cur = effect.create(selectTOP, 'select_current')
-        sel_cur.nodeX = 0; sel_cur.nodeY = 0
-        sel_cur.par.top = '../../transitions/select_current'
-
-        sel_nxt = effect.create(selectTOP, 'select_next')
-        sel_nxt.nodeX = 0; sel_nxt.nodeY = -150
-        sel_nxt.par.top = '../../transitions/select_next'
-
-        # ── Select CHOP: read timer fraction ──
-        sel_frac = effect.create(selectCHOP, 'select_fraction')
-        sel_frac.nodeX = 0; sel_frac.nodeY = -300
-        sel_frac.par.chop = '../../transitions/timer1'
-
-        # ── Circle TOP: iris mask (radius driven by fraction) ──
-        circle = effect.create(circleTOP, 'circle_mask')
-        circle.nodeX = 200; circle.nodeY = -300
-        circle.par.softness = 0.1
-        try:
-            circle.par.radius1.expr = (
-                "(op('select_fraction')[0] * 1.5) "
-                "if op('select_fraction') and op('select_fraction').numChans > 0 else 0"
-            )
-            circle.par.radius2.expr = (
-                "(op('select_fraction')[0] * 1.5) "
-                "if op('select_fraction') and op('select_fraction').numChans > 0 else 0"
-            )
-        except Exception:
-            pass
-        _setRes(circle)
-
-        # ── Matte TOP: combines pages via circle mask ──
-        matte = effect.create(matteTOP, 'iris_matte')
-        matte.nodeX = 400; matte.nodeY = -150
-        try: matte.inputConnectors[0].connect(sel_nxt)
-        except: pass
-        try: matte.inputConnectors[1].connect(sel_cur)
-        except: pass
-        try: matte.inputConnectors[2].connect(circle)
-        except: pass
-
-        # ── Out TOP ──
-        out = effect.create(outTOP, 'out1')
-        out.nodeX = 600; out.nodeY = -150
-        try: out.inputConnectors[0].connect(matte)
-        except: pass
-
-        print(f"[WebUI Bootstrap] Created '{comp_name}' transition effect.")
-
-    def _createPixelateEffect(self, container):
-        """Creates a pixelate dissolve effect inside transition_effects.
-
-        Chain:
-          [select_current] → [pixelate_cur] ─→ [crossfade] → [out1]
-          [select_next]    → [pixelate_nxt] ─→/
-
-        select_fraction (Select CHOP) drives resolution and crossfade.
-        """
-        comp_name = 'pixelate'
-        if container.op(comp_name):
-            return  # Already exists
-
-        effect = container.create(baseCOMP, comp_name)
-        effect.nodeX = 250
-        effect.nodeY = 0
-
-        # ── Select TOPs: read pages from transitions COMP ──
-        sel_cur = effect.create(selectTOP, 'select_current')
-        sel_cur.nodeX = 0; sel_cur.nodeY = 0
-        sel_cur.par.top = '../../transitions/select_current'
-
-        sel_nxt = effect.create(selectTOP, 'select_next')
-        sel_nxt.nodeX = 0; sel_nxt.nodeY = -150
-        sel_nxt.par.top = '../../transitions/select_next'
-
-        # ── Select CHOP: read timer fraction ──
-        sel_frac = effect.create(selectCHOP, 'select_fraction')
-        sel_frac.nodeX = 0; sel_frac.nodeY = -300
-        sel_frac.par.chop = '../../transitions/timer1'
-
-        # ── Resolution TOP (current page — shrinks by fraction) ──
-        res_cur = effect.create(resolutionTOP, 'pixelate_cur')
-        res_cur.nodeX = 200; res_cur.nodeY = 0
-        res_cur.par.outputresolution = 9  # Custom Resolution
-        try:
-            res_cur.par.resolutionw.expr = (
-                "max(10, int((op('select_current').width or parent().parent().parent().width) "
-                "* (1.0 - (op('select_fraction')[0] if op('select_fraction') "
-                "and op('select_fraction').numChans > 0 else 0))))"
-            )
-            res_cur.par.resolutionh.expr = (
-                "max(10, int((op('select_current').height or parent().parent().parent().height) "
-                "* (1.0 - (op('select_fraction')[0] if op('select_fraction') "
-                "and op('select_fraction').numChans > 0 else 0))))"
-            )
-        except Exception:
-            pass
-        try: res_cur.inputConnectors[0].connect(sel_cur)
-        except: pass
-
-        # ── Resolution TOP (next page — grows by fraction) ──
-        res_nxt = effect.create(resolutionTOP, 'pixelate_nxt')
-        res_nxt.nodeX = 200; res_nxt.nodeY = -150
-        res_nxt.par.outputresolution = 9  # Custom Resolution
-        try:
-            res_nxt.par.resolutionw.expr = (
-                "max(10, int((op('select_current').width or parent().parent().parent().width) "
-                "* (op('select_fraction')[0] if op('select_fraction') "
-                "and op('select_fraction').numChans > 0 else 0)))"
-            )
-            res_nxt.par.resolutionh.expr = (
-                "max(10, int((op('select_current').height or parent().parent().parent().height) "
-                "* (op('select_fraction')[0] if op('select_fraction') "
-                "and op('select_fraction').numChans > 0 else 0)))"
-            )
-        except Exception:
-            pass
-        try: res_nxt.inputConnectors[0].connect(sel_nxt)
-        except: pass
-
-        # ── Cross TOP: blend the two pixelated versions ──
-        cross = effect.create(crossTOP, 'crossfade')
-        cross.nodeX = 400; cross.nodeY = -75
-        try:
-            cross.par.cross.expr = (
-                "op('select_fraction')[0] if op('select_fraction') "
-                "and op('select_fraction').numChans > 0 else 0"
-            )
-        except Exception:
-            pass
-        try: cross.inputConnectors[0].connect(res_cur)
-        except: pass
-        try: cross.inputConnectors[1].connect(res_nxt)
-        except: pass
-
-        # ── Out TOP ──
-        out = effect.create(outTOP, 'out1')
-        out.nodeX = 600; out.nodeY = -75
-        try: out.inputConnectors[0].connect(cross)
-        except: pass
-
-        print(f"[WebUI Bootstrap] Created '{comp_name}' transition effect.")
 
     # ------------------------------------------------------------------ #
     #   ANALYTICS COMP

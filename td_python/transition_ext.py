@@ -559,37 +559,38 @@ class WebUITransitionExt:
     # ------------------------------------------------------------------ #
 
     def _setUseInputRes(self, top):
-        """Force a TOP to use input resolution (not default 256×256).
-        Tries multiple approaches for TD version compatibility.
-        IMPORTANT: Call this AFTER connecting inputs to the TOP,
-        otherwise there's no input to inherit from."""
-        # Try index 0 first — "Use Input" in most TD versions
+        """Force a TOP to match the plugin container resolution.
+
+        Uses dynamic expressions (parent().parent().width/height) so the
+        resolution is always correct — even on the very first cook when
+        the Select TOP inputs have not been wired yet.
+
+        Previous approach used 'outputresolution = 0' (Use Input), but
+        that fails on initial build because the Select TOPs have no
+        path set yet, causing the entire blend chain to fall back to
+        the default 256×256.  This produced the severe pixelation
+        visible on the first page load."""
         try:
-            top.par.outputresolution = 0
-            return
-        except:
+            # Custom resolution mode (index 9 in most TD builds)
+            top.par.outputresolution = 9
+        except Exception:
             pass
-        # Try string menu name (works in some TD builds)
+
+        # Dynamic expressions — always resolve to the plugin container
         try:
-            top.par.outputresolution = 'useinput'
-            return
-        except:
-            pass
-        # Fallback: set explicit resolution matching parent container
-        try:
-            # Try to read from our Select TOP
-            sel_cur = self.comp.op('select_current')
-            if sel_cur and sel_cur.width > 0 and sel_cur.height > 0:
-                top.par.resolutionw = sel_cur.width
-                top.par.resolutionh = sel_cur.height
-            elif self.comp.parent():
-                top.par.resolutionw = self.comp.parent().width
-                top.par.resolutionh = self.comp.parent().height
-            else:
-                top.par.resolutionw = 1920
-                top.par.resolutionh = 1080
-        except:
-            pass
+            top.par.resolutionw.expr = "parent().parent().width"
+            top.par.resolutionh.expr = "parent().parent().height"
+        except Exception:
+            # Fallback: static value from parent container
+            try:
+                if self.comp.parent():
+                    top.par.resolutionw = self.comp.parent().width
+                    top.par.resolutionh = self.comp.parent().height
+                else:
+                    top.par.resolutionw = 1920
+                    top.par.resolutionh = 1080
+            except Exception:
+                pass
 
     # ------------------------------------------------------------------ #
     #  NETWORK BUILDER

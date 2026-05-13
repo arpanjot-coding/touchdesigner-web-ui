@@ -29,10 +29,15 @@ window.TDTransitions = {
         const ease = this.settings.easing;
         
         // Setup base transition on the body/container
+        // Inside TouchDesigner, body-level CSS transitions conflict with
+        // the TOP blend network and cause first-frame pixelation artifacts.
+        // Only apply body transitions in standalone browser mode.
+        const inTD = window.TDUI && (window.TDUI._wsConnected || window.TDUI._ws);
+        const bodyTransition = inTD
+            ? ''
+            : `body { transition: opacity ${dur} ${ease}, transform ${dur} ${ease}, filter ${dur} ${ease}, clip-path ${dur} ${ease}; }`;
         styleTag.innerHTML = `
-            body {
-                transition: opacity ${dur} ${ease}, transform ${dur} ${ease}, filter ${dur} ${ease}, clip-path ${dur} ${ease};
-            }
+            ${bodyTransition}
             .transition-fade-out { opacity: 0 !important; }
             .transition-slide-left-out { transform: translateX(-100vw) !important; }
             .transition-slide-left-in { transform: translateX(100vw); animation: slideInX ${dur} ${ease} forwards; }
@@ -88,15 +93,26 @@ window.TDTransitions = {
             }
         `;
 
-        // Apply Entrance effect
+        // Apply Entrance effect only in standalone browser mode.
+        // Inside TouchDesigner, the blend network (Cross/Switch TOPs)
+        // handles all visual transitions — CSS animations on the body
+        // fight with the TD compositor and cause first-frame corruption.
         this.enter();
     },
 
     enter: function() {
         const type = this.settings.type === 'curtain' ? 'fade' : this.settings.type;
         if (type === 'none') return;
+
+        // Skip CSS entrance transitions when running inside TouchDesigner.
+        // TD's transition_ext.py handles blending at the TOP level;
+        // CSS body transitions cause the first rendered frame to have
+        // partial opacity / filter states that look pixelated.
+        if (window.TDUI && (window.TDUI._wsConnected || window.TDUI._ws)) {
+            return;
+        }
         
-        // Add entrance class to body
+        // Add entrance class to body (standalone browser dev mode only)
         document.body.classList.add(`transition-${type}-in`);
         
         // Clean up class after animation (type captured in closure)
