@@ -37,9 +37,9 @@ window.TDAttractLoop = {
         overlay.className = 'td-attract-loop';
         overlay.id = 'td-attract-loop';
 
-        // Dismiss on any touch/click
+        // Dismiss on explicit click/touch, strictly avoiding any hover/mousemove triggers
         var self = this;
-        overlay.addEventListener('mousedown', function() { self.dismiss(); });
+        overlay.addEventListener('click', function() { self.dismiss(); });
         overlay.addEventListener('touchstart', function(e) {
             e.preventDefault();
             self.dismiss();
@@ -89,7 +89,15 @@ window.TDAttractLoop = {
      * Show the attract loop overlay and start playback.
      */
     start: function() {
-        if (!this._overlay || !this._config || !this._config.enabled) return;
+        // Auto-initialize with defaults if start() is called before init()
+        if (!this._config) {
+            this._config = { enabled: true, type: 'gradient', ctaText: 'Touch to Begin' };
+        }
+        if (!this._config.enabled) return;
+        if (!this._overlay) {
+            this._createOverlay();
+            this._updateOverlay();
+        }
         if (this._active) return;
 
         this._active = true;

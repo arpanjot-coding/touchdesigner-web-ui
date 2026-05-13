@@ -147,42 +147,53 @@ class WebUIMasterExt:
                 ws_cb = self.ownerComp.create(textDAT, 'ws_callbacks')
                 ws_cb.nodeX = 150
                 ws_cb.nodeY = -300
-                _ws_cb_code = (
-                    "def onWebSocketReceiveText(webServerDAT, client, message):\n"
-                    "    # Format expected from JS: 'page_id|payload'\n"
-                    "    if '|' not in message:\n"
-                    "        print(f'[WebUI Master] Warning: Unprefixed WS message: {message[:80]}')\n"
-                    "        return\n"
-                    "\n"
-                    "    page_id, payload = message.split('|', 1)\n"
-                    "    _root = webServerDAT.parent().parent()\n"
-                    "\n"
-                    "    # ── Reset idle timer on any browser activity ──\n"
-                    "    trans = _root.op('transition_0')\n"
-                    "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                    "        trans.ext.WebUITransitionExt.ResetIdleTimer()\n"
-                    "\n"
-                    "    # ── Button events → route to TRANSITION COMP (global navigation) ──\n"
-                    "    if payload.startswith('button:'):\n"
-                    "        if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
-                    "            trans.ext.WebUITransitionExt.OnButtonEvent(payload, page_id)\n"
-                    "        else:\n"
-                    "            print(f'[WebUI Master] Warning: No transition COMP for button event')\n"
-                    "\n"
-                    "    # ── All other events → route to PANEL COMP (page-specific) ──\n"
-                    "    else:\n"
-                    "        panel = _root.op('web_' + page_id)\n"
-                    "        if panel and hasattr(panel.ext, 'WebUIPanelExt'):\n"
-                    "            panel.ext.WebUIPanelExt.OnCefQuery(payload)\n"
-                    "        else:\n"
-                    "            print(f'[WebUI Master] Warning: No panel for page_id: {page_id}')\n"
-                    "    return\n"
-                )
-                ws_cb.text = _ws_cb_code
-                ws_dat.par.callbacks = ws_cb.name
-                print("[WebUI Master] Setup: ws_callbacks (Text DAT) created and wired.")
+                print("[WebUI Master] Setup: ws_callbacks (Text DAT) created.")
             except Exception as e:
                 print(f"[WebUI Master] Setup: Could not create ws_callbacks: {e}")
+
+        # Always refresh ws_callbacks code (ensures attract:dismissed handler etc.)
+        if ws_cb:
+            _ws_cb_code = (
+                "def onWebSocketReceiveText(webServerDAT, client, message):\n"
+                "    # Format expected from JS: 'page_id|payload'\n"
+                "    if '|' not in message:\n"
+                "        print(f'[WebUI Master] Warning: Unprefixed WS message: {message[:80]}')\n"
+                "        return\n"
+                "\n"
+                "    page_id, payload = message.split('|', 1)\n"
+                "    _root = webServerDAT.parent().parent()\n"
+                "    trans = _root.op('transition_0')\n"
+                "\n"
+                "    # ── Attract loop dismissed → route to transition ext ──\n"
+                "    if payload == 'attract:dismissed':\n"
+                "        if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                "            trans.ext.WebUITransitionExt.OnAttractDismissed()\n"
+                "        return\n"
+                "\n"
+                "    # ── Reset idle timer on any browser activity ──\n"
+                "    if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                "        trans.ext.WebUITransitionExt.ResetIdleTimer()\n"
+                "\n"
+                "    # ── Button events → route to TRANSITION COMP (global navigation) ──\n"
+                "    if payload.startswith('button:'):\n"
+                "        if trans and hasattr(trans.ext, 'WebUITransitionExt'):\n"
+                "            trans.ext.WebUITransitionExt.OnButtonEvent(payload, page_id)\n"
+                "        else:\n"
+                "            print(f'[WebUI Master] Warning: No transition COMP for button event')\n"
+                "\n"
+                "    # ── All other events → route to PANEL COMP (page-specific) ──\n"
+                "    else:\n"
+                "        panel = _root.op('web_' + page_id)\n"
+                "        if panel and hasattr(panel.ext, 'WebUIPanelExt'):\n"
+                "            panel.ext.WebUIPanelExt.OnCefQuery(payload)\n"
+                "        else:\n"
+                "            print(f'[WebUI Master] Warning: No panel for page_id: {page_id}')\n"
+                "    return\n"
+            )
+            ws_cb.text = _ws_cb_code
+            if ws_dat:
+                ws_dat.par.callbacks = ws_cb.name
+            print("[WebUI Master] Setup: ws_callbacks code refreshed.")
 
     # ------------------------------------------------------------------ #
     #   HELPERS

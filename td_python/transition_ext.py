@@ -35,29 +35,41 @@ class WebUITransitionExt:
     def __init__(self, ownerComp):
         self.comp = ownerComp
 
+        # Only transition_0 is the primary — it owns the idle system,
+        # attract loop, analytics, and JS overlay injection.
+        # Non-primary transitions (transition_1, etc.) only handle
+        # page blending and navigation. This saves CPU and prevents
+        # duplicate event handling.
+        self._is_primary = (ownerComp.name == 'transition_0')
+
         self._active_page   = ''
         self._target_page   = ''
         self._transitioning = False
         self._nav_map       = {}
         self._page_order    = []
 
-        # Idle timeout state
-        self._last_activity    = time.time()
-        self._idle_warned      = False
-        self._idle_check_active = False
-        self._session_active   = False
+        # Idle timeout state (only used on primary)
+        self._last_activity      = time.time()
+        self._idle_warned        = False
+        self._idle_check_active  = False
+        self._session_active     = False
+        self._attract_loop_active = False   # True while attract overlay is showing
+        self._attract_start_time = 0        # Watchdog: when attract was triggered
+        self._pending_attract    = False    # Deferred attract (waits for transition)
 
         self.NAV_ACTIONS = ('page', 'next', 'back', 'prev', 'previous',
                            'home', 'start', 'reset')
 
-        print("[Transition] Initializing (3-input ping-pong)...")
+        print(f"[Transition] Initializing {ownerComp.name} (primary={self._is_primary})...")
         self._createInputOutputSlots()
 
         run("args[0]._ensureCustomPars()", self, delayFrames=5,  delayRef=ownerComp)
         run("args[0]._SetupParExec()",     self, delayFrames=8,  delayRef=ownerComp)
         run("args[0].Build()",             self, delayFrames=15, delayRef=ownerComp)
-        # Start idle check loop after everything is built
-        run("args[0]._startIdleCheckLoop()", self, delayFrames=20, delayRef=ownerComp)
+
+        # Start idle check loop ONLY on the primary transition
+        if self._is_primary:
+            run("args[0]._startIdleCheckLoop()", self, delayFrames=20, delayRef=ownerComp)
 
     # ------------------------------------------------------------------ #
     #  INPUT / OUTPUT SLOTS — created on init
@@ -94,6 +106,13 @@ class WebUITransitionExt:
 
     def _ensureCustomPars(self):
         if any(p.name == 'Settings' for p in self.comp.customPages):
+            # Migration for existing components: add Idleaction if it doesn't exist
+            s = [p for p in self.comp.customPages if p.name == 'Settings'][0]
+            if not hasattr(self.comp.par, 'Idleaction'):
+                ia = s.appendMenu('Idleaction', label='On Idle Timeout')[0]
+                ia.menuNames  = ['home', 'attract']
+                ia.menuLabels = ['Go to Home Page', 'Play Attract Loop']
+                ia.val = 'attract'
             return
 
         # Also clean up legacy tab names from previous versions
@@ -118,9 +137,14 @@ class WebUITransitionExt:
         ea.val = 'linear'
 
         # ── Section: Idle Timeout ──
+        ia = s.appendMenu('Idleaction', label='On Idle Timeout')[0]
+        ia.menuNames  = ['home', 'attract']
+        ia.menuLabels = ['Go to Home Page', 'Play Attract Loop']
+        ia.val = 'attract'
+        ia.startSection = True
+
         idle = s.appendFloat('Idletimeout', label='Idle Timeout (sec)')[0]
         idle.val = 60; idle.min = 0; idle.max = 600; idle.default = 60
-        idle.startSection = True
 
         warn = s.appendFloat('Idlewarning', label='Warning Duration (sec)')[0]
         warn.val = 10; warn.min = 0; warn.max = 60; warn.default = 10
@@ -199,6 +223,11 @@ class WebUITransitionExt:
             self._applyBlend(0.0)
             self._updateActivePage()
             self._updateStatus(f"Ready. Page: {first}")
+
+            # Auto-start idle tracking on primary only
+            if self._is_primary:
+                self._last_activity = time.time()
+                self._session_active = True
 
     def GoToPage(self, page_name):
         """Navigate to a page by name."""
@@ -372,6 +401,14 @@ class WebUITransitionExt:
 
         self._updateActivePage()
         self._updateStatus(f"Idle. Page: {self._active_page}")
+
+        # Deferred attract trigger (from _onIdleReset — waits for transition)
+        if getattr(self, '_pending_attract', False):
+            self._pending_attract = False
+            self._attract_loop_active = True
+            self._attract_start_time = time.time()
+            print("[Transition] Showing attract loop (deferred after transition).")
+            self._triggerAttractLoopOnAllPanels()
 
     # ------------------------------------------------------------------ #
     #  PANEL ACTIVE TOGGLING
@@ -645,7 +682,14 @@ class WebUITransitionExt:
 
     def ResetIdleTimer(self):
         """Called on every touch/key/WS event to reset the idle countdown.
-        Also starts a new analytics session if none is active."""
+        Also starts a new analytics session if none is active.
+        IMPORTANT: Does nothing while the attract loop is active — the only
+        way to leave that state is OnAttractDismissed()."""
+        if not self._is_primary:
+            return   # Only the primary transition manages idle
+        if self._attract_loop_active:
+            return   # Ignore ALL activity while the attract overlay is showing
+
         self._last_activity = time.time()
 
         # Hide idle warning if it was showing
@@ -671,35 +715,60 @@ class WebUITransitionExt:
             return
 
         try:
-            timeout = self.comp.par.Idletimeout.eval()
-        except:
-            timeout = 0
+            # Watchdog: if attract has been active for > 5 minutes without
+            # a dismiss event, assume it failed and recover
+            if self._attract_loop_active:
+                attract_elapsed = time.time() - self._attract_start_time
+                if attract_elapsed > 300:  # 5 minutes
+                    print("[Transition] WARNING: Attract watchdog — no dismiss after 5min. Recovering.")
+                    self._attract_loop_active = False
+                    self._last_activity = time.time()
+                    self._session_active = True
 
-        if timeout > 0 and self._session_active:
-            elapsed = time.time() - self._last_activity
+            # Don't re-trigger while the attract loop overlay is showing
+            if not self._attract_loop_active:
+                try:
+                    timeout = self.comp.par.Idletimeout.eval()
+                except:
+                    timeout = 0
 
-            try:
-                warning_duration = self.comp.par.Idlewarning.eval()
-            except:
-                warning_duration = 10
+                if timeout > 0 and self._session_active:
+                    elapsed = time.time() - self._last_activity
 
-            warning_start = timeout - warning_duration
+                    try:
+                        warning_duration = self.comp.par.Idlewarning.eval()
+                    except:
+                        warning_duration = 0  # Disabled if par not available
 
-            if elapsed >= timeout:
-                # TIMEOUT — reset to home
-                self._onIdleReset()
-            elif elapsed >= warning_start and not self._idle_warned:
-                # WARNING — show overlay
-                self._idle_warned = True
-                self._showIdleWarning()
+                    # Clamp: prevent negative threshold if warning > timeout
+                    warning_start = max(0, timeout - warning_duration)
 
-        # Reschedule (runs every ~1 second)
+                    if elapsed >= timeout:
+                        # TIMEOUT — reset to home
+                        self._onIdleReset()
+                    elif elapsed >= warning_start and not self._idle_warned:
+                        # WARNING — show overlay
+                        self._idle_warned = True
+                        self._showIdleWarning()
+
+        except Exception as e:
+            print(f"[Transition] Idle check error: {e}")
+
+        # ALWAYS reschedule — even after errors
         run("args[0]._idleCheck()", self, delayFrames=30,
             delayRef=self.comp)
 
     def _onIdleReset(self):
-        """Navigate to start page, end analytics session, and trigger attract loop."""
-        print("[Transition] Idle timeout — resetting to home page.")
+        """Idle timeout fired.  Two modes:
+        - 'home'    → navigate to home page immediately.
+        - 'attract' → navigate home first, THEN show the attract loop
+                       overlay on the home page.  The overlay is a
+                       fullscreen CSS layer; showing it on the home page
+                       guarantees we are on a known, initialized page.
+                       The overlay stays until the user clicks/touches."""
+        if not self._is_primary:
+            return
+        print("[Transition] Idle timeout fired.")
 
         # End analytics session (records drop-off page)
         analytics = self._getAnalytics()
@@ -713,19 +782,35 @@ class WebUITransitionExt:
         # Hide warning overlay
         self._hideIdleWarning()
 
-        # Navigate to first page
+        try:
+            idle_action = self.comp.par.Idleaction.eval()
+        except:
+            idle_action = 'attract'
+
+        # ── Always navigate to home page first ──
+        needs_transition = False
         if self._page_order:
             home = self._page_order[0]
             if self._active_page != home:
+                needs_transition = True
                 self.GoToPage(home)
 
         # Reset all interactive states on all panels
         self._resetAllPanels()
 
-        # Trigger attract loop on the home page (after a short delay
-        # to let the page transition finish)
-        run("args[0]._triggerAttractLoop()", self, delayFrames=20,
-            delayRef=self.comp)
+        if str(idle_action) in ('attract', '1'):
+            if needs_transition:
+                # Defer attract trigger until transition completes
+                # (_finishTransition will check this flag)
+                self._pending_attract = True
+                print("[Transition] Attract loop deferred — waiting for transition to home.")
+            else:
+                # Already on home page — show attract immediately
+                self._attract_loop_active = True
+                self._attract_start_time = time.time()
+                self._pending_attract = False
+                print(f"[Transition] Showing attract loop overlay.")
+                self._triggerAttractLoopOnAllPanels()
 
     def _resetAllPanels(self):
         """Sends JS to all web panels to reset forms, scroll, tabs, etc."""
@@ -783,7 +868,15 @@ class WebUITransitionExt:
         try:
             warning_dur = self.comp.par.Idlewarning.eval()
         except:
-            warning_dur = 10
+            warning_dur = 0
+
+        # Sanitize warning text to prevent HTML injection
+        safe_text = (str(warning_text)
+                     .replace('&', '&amp;')
+                     .replace('<', '&lt;')
+                     .replace('>', '&gt;')
+                     .replace('"', '&quot;')
+                     .replace("'", '&#39;'))
 
         # JS to inject the overlay with a countdown
         inject_js = f"""
@@ -837,7 +930,7 @@ class WebUITransitionExt:
                                 width: 100%;
                             }}
                         </style>
-                        <div id="td-idle-text">{warning_text}</div>
+                        <div id="td-idle-text">{safe_text}</div>
                         <div id="td-idle-countdown">Resetting in <span id="td-idle-secs">{int(warning_dur)}</span> seconds</div>
                         <div id="td-idle-bar"><div id="td-idle-bar-fill"></div></div>
                     </div>
@@ -868,11 +961,11 @@ class WebUITransitionExt:
             }})();
         """
 
-        self._execJSOnActivePanel(inject_js)
+        self._execJSOnAllPanels(inject_js)
         print(f"[Transition] Idle warning shown ({int(warning_dur)}s countdown)")
 
     def _hideIdleWarning(self):
-        """Removes the idle warning overlay from the active web page."""
+        """Removes the idle warning overlay from all web pages."""
         hide_js = """
             (function() {
                 if (window._tdIdleInterval) clearInterval(window._tdIdleInterval);
@@ -880,7 +973,7 @@ class WebUITransitionExt:
                 if (overlay) overlay.remove();
             })();
         """
-        self._execJSOnActivePanel(hide_js)
+        self._execJSOnAllPanels(hide_js)
 
     def _execJSOnActivePanel(self, js_code):
         """Executes JavaScript on the currently active web render TOP."""
@@ -891,8 +984,18 @@ class WebUITransitionExt:
             try:
                 wt.executeJavaScript(js_code)
             except Exception as e:
-                print(f"[Transition] JS exec error: {e}"
-                      )
+                print(f"[Transition] JS exec error: {e}")
+
+    def _execJSOnAllPanels(self, js_code):
+        """Executes JavaScript on ALL web render TOPs (for overlays
+        that must be visible regardless of which page is showing)."""
+        for page_name in self._page_order:
+            wt = self._getPanelWebTop(page_name)
+            if wt:
+                try:
+                    wt.executeJavaScript(js_code)
+                except Exception as e:
+                    print(f"[Transition] JS exec error on {page_name}: {e}")
 
     def _getPanelWebTop(self, page_name):
         """Returns the Web Render TOP for a given page name, using the
@@ -905,15 +1008,72 @@ class WebUITransitionExt:
             wt_name = panel.par.Webrendertop.eval() or 'web_page_path'
         return panel.op(wt_name)
 
-    def _triggerAttractLoop(self):
-        """Triggers the attract loop on the active home page."""
-        wt = self._getPanelWebTop(self._active_page) if self._active_page else None
+    def _triggerAttractLoop(self, target_page=None):
+        """Triggers the attract loop on a specific page."""
+        page_to_trigger = target_page if target_page else self._active_page
+        wt = self._getPanelWebTop(page_to_trigger) if page_to_trigger else None
         if wt:
             try:
                 wt.executeJavaScript('if(window.TDAttractLoop) window.TDAttractLoop.start();')
-                print("[Transition] Attract loop triggered on home page.")
+                print(f"[Transition] Attract loop triggered on {page_to_trigger}.")
             except Exception as e:
                 print(f"[Transition] Attract loop trigger error: {e}")
+
+    def _triggerAttractLoopOnAllPanels(self):
+        """Sends TDAttractLoop.start() to ALL panel web render TOPs.
+        This guarantees the overlay appears regardless of which CEF
+        instance TouchDesigner is currently rendering."""
+        js = 'if(window.TDAttractLoop) window.TDAttractLoop.start();'
+        triggered = False
+        for page_name in self._page_order:
+            wt = self._getPanelWebTop(page_name)
+            if wt:
+                try:
+                    wt.executeJavaScript(js)
+                    triggered = True
+                    print(f"[Transition] Attract loop started on {page_name}.")
+                except Exception as e:
+                    print(f"[Transition] Attract loop trigger error on {page_name}: {e}")
+        if not triggered:
+            # Safety: if we couldn't start on any panel, don't get stuck
+            print("[Transition] WARNING: Attract loop failed on all panels — falling back to home.")
+            self._attract_loop_active = False
+
+    def OnAttractDismissed(self):
+        """Called when the user clicks/touches the attract loop overlay.
+        The frontend sends 'attract:dismissed' via WebSocket, which is
+        routed here by the ws_callbacks handler.
+
+        Flow:
+          1. Clear the attract-active flag (re-enables ResetIdleTimer).
+          2. Navigate to the home page.
+          3. Reset all interactive panel states.
+          4. Reset the idle timer so a new countdown begins.
+          5. Start a fresh analytics session.
+        """
+        if not self._is_primary:
+            return
+        if not self._attract_loop_active:
+            return   # Not in attract state — nothing to do
+
+        print("[Transition] Attract loop dismissed by user.")
+        self._attract_loop_active = False
+
+        # Navigate to home page
+        if self._page_order:
+            home = self._page_order[0]
+            if self._active_page != home:
+                self.GoToPage(home)
+
+        # Reset all panels (scroll, forms, tabs, videos)
+        self._resetAllPanels()
+
+        # Re-arm the idle system
+        self._last_activity = time.time()
+        self._session_active = True
+        analytics = self._getAnalytics()
+        if analytics:
+            analytics.StartSession(self._active_page)
 
     # ------------------------------------------------------------------ #
     #  ANALYTICS HELPER

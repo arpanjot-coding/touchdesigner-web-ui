@@ -7,7 +7,7 @@
  * Dismissed on first touch/click → returns to home page.
  */
 
-/* Overlay container */
+/* Overlay container — hidden by default */
 .td-attract-loop {
     position: fixed;
     top: 0;
@@ -20,14 +20,16 @@
     justify-content: center;
     align-items: center;
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
-    transition: opacity 0.8s ease;
+    transition: opacity 0.8s ease, visibility 0.8s ease;
     background: var(--td-bg-base);
     cursor: pointer;
 }
 
 .td-attract-loop.active {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
 }
 
