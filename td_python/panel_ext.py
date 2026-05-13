@@ -39,6 +39,16 @@ class WebUIPanelExt:
         self._cached_page = None          # In-memory JSON cache for debounced writes
         self._page_dirty = False          # Dirty flag for deferred flush
         self._page_flush_scheduled = False
+        # TD Effect streaming state
+        self._effect_streaming = False
+        self._last_frame_time = 0
+        self._stream_buffer_idx = 0   # Double-buffer index (alternates 0/1)
+        # Stream generation counter lives on the COMP (not self) so it
+        # survives extension re-initialization from file sync. Incrementing
+        # it here immediately kills any orphaned run() callbacks from a
+        # previous extension instance.
+        prev_gen = ownerComp.fetch('_stream_gen', 0)
+        ownerComp.store('_stream_gen', prev_gen + 1)
         print("[WebUI Panel] Extension initialized.")
         # Auto-setup: deferred by 5 frames so all OPs finish initialising first.
         # This creates/wires the Web Client DAT automatically — no manual steps needed.
@@ -383,7 +393,32 @@ class WebUIPanelExt:
             payload = json.dumps(animations)
             self._execJS(f"window.TDUI.setAnimations({payload})")
 
-        print("[WebUI Panel] Pushed all content/positions/animations to web page.")
+        # Push background configuration
+        bg = data.get('background', {})
+        if bg:
+            bg_type = bg.get('type', 'inherit')
+            if bg_type == 'td-effect':
+                # Stream-based: init the td-effect <img> in the browser,
+                # then start streaming frames from the bg_effects container.
+                bg_config = bg.get('config', {})
+                effect_opacity = bg_config.get('effectOpacity', 1.0)
+                bg_color = bg_config.get('color', '')
+                if not bg_color and hasattr(self.ownerComp.par, 'Pagebgcolorr'):
+                    bg_color = self._readColorPar('Pagebgcolor')
+                bg_config_js = json.dumps({
+                    'type': 'td-effect',
+                    'config': {
+                        'effectOpacity': effect_opacity,
+                        'color': bg_color
+                    }
+                })
+                self._execJS(f"window.TDBackgrounds.init(null, {bg_config_js})")
+                self._startEffectStream()
+            elif bg_type != 'inherit':
+                bg_config_js = json.dumps(bg)
+                self._execJS(f"window.TDBackgrounds.init(null, {bg_config_js})")
+
+        print("[WebUI Panel] Pushed all content/positions/animations/background to web page.")
 
     # ------------------------------------------------------------------ #
     #   SCHEMA → CUSTOM PARAMETERS (The core auto-builder)
@@ -412,7 +447,9 @@ class WebUIPanelExt:
             # ---- Destroy old auto-generated pages (keep built-in ones) ---- #
             auto_page_names = ['Text', 'Page Content', 'Content', 'Positions',
                                'Element Position', 'Animations', 'Page Animations',
-                               'Pagesettings', 'Page Settings', 'Buttons']
+                               'Pagesettings', 'Page Settings',
+                               'Background Settings', 'Backgroundsettings',
+                               'Buttons']
             for page_name in auto_page_names:
                 try:
                     existing = self.ownerComp.customPages
@@ -545,20 +582,154 @@ class WebUIPanelExt:
                     par[0].default = str(anim_val)
                     par[0].val = str(anim_val)
 
-            # =================== PAGE SETTINGS ========================== #
-            settings_page = self.ownerComp.appendCustomPage('Page Settings')
+            # =================== BACKGROUND SETTINGS ===================== #
+            bg_page = self.ownerComp.appendCustomPage('Background Settings')
             
-            # Background type override (per-page)
-            bg_types = ['inherit', 'solid', 'gradient', 'animated-gradient', 'image', 'video', 'particles']
-            par_bg = settings_page.appendMenu(
+            # Read current background config from content.json
+            bg_data = data.get('background', {})
+            bg_config = bg_data.get('config', {})
+            current_bg_type = bg_data.get('type', 'inherit')
+            
+            # ── Section: Background Type ──
+            bg_types = ['inherit', 'solid', 'gradient', 'image', 'video', 'td-effect']
+            par_bg = bg_page.appendMenu(
                 'Pagebgtype',
-                label='Background Override'
+                label='Background Type'
             )
             if len(par_bg) > 0:
                 par_bg[0].menuNames = bg_types
                 par_bg[0].menuLabels = [t.replace('-', ' ').title() for t in bg_types]
                 par_bg[0].default = 'inherit'
-                par_bg[0].val = 'inherit'
+                par_bg[0].val = current_bg_type
+            
+            # ── Section: Solid Color ──
+            bg_color = bg_config.get('color', '#050505')
+            r, g, b = self._hexToRgb(bg_color)
+            par = bg_page.appendRGB('Pagebgcolor', label='Background Color')
+            if len(par) >= 3:
+                for i, v in enumerate([r, g, b]):
+                    par[i].default = v
+                    par[i].val = v
+                par[0].startSection = True
+            
+            # ── Section: Gradient ──
+            grad_colors = bg_config.get('gradientColors', ['#050505', '#0a1628', '#050505'])
+            while len(grad_colors) < 3:
+                grad_colors.append('#050505')
+            grad_labels = ['Gradient Start', 'Gradient Mid', 'Gradient End']
+            for ci, (gc, gl) in enumerate(zip(grad_colors[:3], grad_labels)):
+                gname = f'Pagebggrad{ci + 1}val'
+                r, g, b = self._hexToRgb(gc)
+                par = bg_page.appendRGB(gname, label=gl)
+                if len(par) >= 3:
+                    for i, v in enumerate([r, g, b]):
+                        par[i].default = v
+                        par[i].val = v
+                    if ci == 0:
+                        par[0].startSection = True
+            
+            par = bg_page.appendFloat('Pagebgangle', label='Gradient Angle')
+            if len(par) > 0:
+                par[0].default = float(bg_config.get('gradientAngle', 135))
+                par[0].val = float(bg_config.get('gradientAngle', 135))
+                par[0].min = 0
+                par[0].max = 360
+            
+            # ── Section: Media Source ──
+            bg_img_files = self._scan_directory('assets/images/background', ['.png', '.jpg', '.jpeg', '.webp', '.svg'])
+            bg_vid_files = self._scan_directory('assets/videos/background', ['.mp4', '.webm', '.mov'])
+            
+            base_img = '../../assets/images/background/'
+            base_vid = '../../assets/videos/background/'
+            bg_files = bg_img_files + bg_vid_files
+            bg_paths = [base_img + f for f in bg_img_files] + [base_vid + f for f in bg_vid_files]
+            
+            if not bg_files:
+                bg_paths = ['none']
+                bg_files = ['No media found']
+            
+            par = bg_page.appendMenu('Pagebgsrc', label='Media Source')
+            if len(par) > 0:
+                par[0].menuNames = bg_paths
+                par[0].menuLabels = bg_files
+                saved_src = bg_config.get('src', '')
+                if saved_src and saved_src in bg_paths:
+                    par[0].default = saved_src
+                    par[0].val = saved_src
+                else:
+                    par[0].default = bg_paths[0]
+                    par[0].val = bg_paths[0]
+                par[0].startSection = True
+            
+            par = bg_page.appendFloat('Pagebgopacity', label='Media Opacity')
+            if len(par) > 0:
+                par[0].default = float(bg_config.get('opacity', 1.0))
+                par[0].val = float(bg_config.get('opacity', 1.0))
+                par[0].min = 0.0
+                par[0].max = 1.0
+            
+            # ── Section: TD Effect ──
+            effect_names = self._getEffectNames()
+            effect_labels = effect_names if effect_names else ['No effects found']
+            effect_values = effect_names if effect_names else ['none']
+            
+            par = bg_page.appendMenu('Pagebgeffect', label='TD Effect Source')
+            if len(par) > 0:
+                par[0].menuNames = effect_values
+                par[0].menuLabels = effect_labels
+                saved_effect = bg_config.get('effect', '')
+                if saved_effect and saved_effect in effect_values:
+                    par[0].default = saved_effect
+                    par[0].val = saved_effect
+                else:
+                    par[0].default = effect_values[0]
+                    par[0].val = effect_values[0]
+                par[0].startSection = True
+            
+            par = bg_page.appendFloat('Pagebgeffectopacity', label='Effect Opacity')
+            if len(par) > 0:
+                par[0].default = float(bg_config.get('effectOpacity', 1.0))
+                par[0].val = float(bg_config.get('effectOpacity', 1.0))
+                par[0].min = 0.0
+                par[0].max = 1.0
+            
+            par = bg_page.appendInt('Pagebgfps', label='Effect FPS')
+            if len(par) > 0:
+                par[0].default = int(bg_config.get('streamFps', 24))
+                par[0].val = int(bg_config.get('streamFps', 24))
+                par[0].min = 1
+                par[0].max = 60
+            
+            par = bg_page.appendInt('Pagebgjpegquality', label='JPEG Quality')
+            if len(par) > 0:
+                par[0].default = int(bg_config.get('streamQuality', 85))
+                par[0].val = int(bg_config.get('streamQuality', 85))
+                par[0].min = 1
+                par[0].max = 100
+            
+            bg_page.appendPulse('Refresheffects', label='Refresh Effects List')
+
+            # ── Section: Transition Override ──
+            trans_container = self.ownerComp.parent().op('transition_effects')
+            trans_effect_names = []
+            if trans_container and hasattr(trans_container.ext, 'TransitionEffectContainerExt'):
+                trans_effect_names = trans_container.ext.TransitionEffectContainerExt.GetEffectNames()
+
+            trans_menu_names = ['inherit'] + trans_effect_names
+            trans_menu_labels = ['Use Global Default'] + trans_effect_names
+
+            par = bg_page.appendMenu('Pagetransitioneffect', label='Page Transition Effect')
+            if len(par) > 0:
+                par[0].menuNames = trans_menu_names
+                par[0].menuLabels = trans_menu_labels
+                saved_trans = bg_config.get('transitionEffect', 'inherit')
+                if saved_trans and saved_trans in trans_menu_names:
+                    par[0].default = saved_trans
+                    par[0].val = saved_trans
+                else:
+                    par[0].default = 'inherit'
+                    par[0].val = 'inherit'
+                par[0].startSection = True
 
             # ============================================================= #
             
@@ -676,6 +847,17 @@ class WebUIPanelExt:
                         print(f"[WebUI Panel] Could not set Web Render TOP URL: {e}")
             return
 
+        # ----- ACTIVE toggle → pause/resume effect stream ----- #
+        if par_name == 'Active':
+            if not new_value and self._effect_streaming:
+                self._stopEffectStream()
+            elif new_value:
+                data = self._readPageJson()
+                bg = data.get('background', {})
+                if bg.get('type') == 'td-effect':
+                    self._startEffectStream()
+            return
+
         # ----- CONTENT parameters → setContent() ----- #
         if page in ('text', 'page content'):
             # This is a content/text parameter
@@ -745,23 +927,437 @@ class WebUIPanelExt:
             data.setdefault('animations', {})[json_key] = new_value
             self._writePageJson(data)
 
-        # ----- PAGE SETTINGS parameters ----- #
-        elif page in ('pagesettings', 'page settings'):
+        # ----- BACKGROUND SETTINGS parameters ----- #
+        elif page in ('pagesettings', 'page settings', 'backgroundsettings', 'background settings'):
+            data = self._readPageJson()
+            bg = data.setdefault('background', {'type': 'inherit', 'config': {}})
+            config = bg.setdefault('config', {})
+
             if par_name == 'Pagebgtype':
+                bg['type'] = str(new_value)
                 if new_value == 'inherit':
                     # Remove page-level override, reinit from master
-                    data = self._readPageJson()
                     data.pop('background', None)
                     self._writePageJson(data)
+                    self._stopEffectStream()
                     self._execJS("window.TDBackgrounds.init(null, null)")
-                else:
-                    bg_config = json.dumps({'type': new_value, 'config': {}})
-                    self._execJS(f"window.TDBackgrounds.init(null, {bg_config})")
-                    data = self._readPageJson()
-                    data['background'] = {'type': new_value, 'config': {}}
+                elif new_value == 'td-effect':
+                    # Start streaming TD effect frames into the browser
                     self._writePageJson(data)
+                    effect_opacity = config.get('effectOpacity', 1.0)
+                    bg_color = config.get('color', '')
+                    if not bg_color and hasattr(self.ownerComp.par, 'Pagebgcolorr'):
+                        bg_color = self._readColorPar('Pagebgcolor')
+                    bg_config_js = json.dumps({
+                        'type': 'td-effect',
+                        'config': {
+                            'effectOpacity': effect_opacity,
+                            'color': bg_color
+                        }
+                    })
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_config_js})")
+                    self._startEffectStream()
+                else:
+                    self._writePageJson(data)
+                    self._stopEffectStream()
+                    bg_config_js = json.dumps({'type': new_value, 'config': config})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_config_js})")
+
+            elif par_name.startswith('Pagebgcolor'):
+                # Solid color — read full RGB from ParGroup
+                css_color = self._readColorPar('Pagebgcolor')
+                config['color'] = css_color
+                self._writePageJson(data)
+                bg_type = bg.get('type', '')
+                if bg_type == 'solid':
+                    bg_js = json.dumps({'type': 'solid', 'config': {'color': css_color}})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_js})")
+                elif bg_type == 'td-effect':
+                    # Update the base color behind the effect stream
+                    self._execJS(
+                        f"if(window.TDBackgrounds.element) "
+                        f"window.TDBackgrounds.element.style.backgroundColor = '{css_color}'"
+                    )
+
+            elif par_name.startswith('Pagebggrad'):
+                # Gradient colors — read all 3 pickers
+                grad = []
+                for ci in range(1, 4):
+                    gname = f'Pagebggrad{ci}val'
+                    grad.append(self._readColorPar(gname))
+                config['gradientColors'] = grad
+                self._writePageJson(data)
+                if bg.get('type') == 'gradient':
+                    angle = config.get('gradientAngle', 135)
+                    bg_js = json.dumps({'type': 'gradient', 'config': {'colors': grad, 'angle': angle}})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_js})")
+
+            elif par_name == 'Pagebgangle':
+                config['gradientAngle'] = float(new_value)
+                self._writePageJson(data)
+                if bg.get('type') == 'gradient':
+                    grad = config.get('gradientColors', ['#050505', '#0a1628', '#050505'])
+                    bg_js = json.dumps({'type': 'gradient', 'config': {'colors': grad, 'angle': float(new_value)}})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_js})")
+
+            elif par_name == 'Pagebgsrc':
+                config['src'] = str(new_value)
+                self._writePageJson(data)
+                bg_type = bg.get('type', 'image')
+                if bg_type in ('image', 'video'):
+                    bg_js = json.dumps({'type': bg_type, 'config': config})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_js})")
+
+            elif par_name == 'Pagebgopacity':
+                config['opacity'] = float(new_value)
+                self._writePageJson(data)
+                bg_type = bg.get('type', 'image')
+                if bg_type in ('image', 'video'):
+                    bg_js = json.dumps({'type': bg_type, 'config': config})
+                    self._execJS(f"window.TDBackgrounds.init(null, {bg_js})")
+
+            elif par_name == 'Pagebgeffect':
+                config['effect'] = str(new_value)
+                self._writePageJson(data)
+                if bg.get('type') == 'td-effect':
+                    # Restart stream with the new effect source
+                    self._stopEffectStream()
+                    self._startEffectStream()
+
+            elif par_name == 'Pagebgeffectopacity':
+                config['effectOpacity'] = float(new_value)
+                self._writePageJson(data)
+                # Update opacity on the browser-side <img> element via CSS
+                self._execJS(
+                    f"if(window.TDBackgrounds._effectImg) "
+                    f"window.TDBackgrounds._effectImg.style.opacity = {float(new_value)}"
+                )
+
+            elif par_name == 'Pagebgfps':
+                config['streamFps'] = int(new_value)
+                self._writePageJson(data)
+
+            elif par_name == 'Pagebgjpegquality':
+                config['streamQuality'] = int(new_value)
+                self._writePageJson(data)
+
+            elif par_name == 'Pagetransitioneffect':
+                config['transitionEffect'] = str(new_value)
+                self._writePageJson(data)
+                # No JS push needed — transition_ext reads this at transition time
+
+            elif par_name == 'Refresheffects':
+                self._refreshEffectsList()
 
 
+    # ------------------------------------------------------------------ #
+    #   BACKGROUND SETTINGS: TD Effect Streaming
+    # ------------------------------------------------------------------ #
+
+    def _startEffectStream(self):
+        """Begins streaming effect frames to the browser via executeJavaScript.
+        Also activates cooking on the selected effect — disabling all others."""
+        # Activate only the selected effect to save resources
+        effect_name = ''
+        if hasattr(self.ownerComp.par, 'Pagebgeffect'):
+            try:
+                effect_name = str(self.ownerComp.par.Pagebgeffect.eval())
+            except Exception:
+                pass
+
+        bg_effects = self._getBgEffectsContainer()
+
+        if bg_effects and effect_name:
+            if hasattr(bg_effects.ext, 'BgEffectContainerExt'):
+                try:
+                    bg_effects.ext.BgEffectContainerExt.ActivateEffect(effect_name)
+                except Exception as e:
+                    print(f"[WebUI Panel] ActivateEffect error: {e}")
+            else:
+                print(f"[WebUI Panel] WARNING: bg_effects exists but extension not initialized!")
+        elif not bg_effects:
+            print(f"[WebUI Panel] WARNING: bg_effects container not found!")
+            return  # No point starting a stream without the container
+        elif not effect_name:
+            print(f"[WebUI Panel] WARNING: No effect selected — stream not started.")
+            return  # No point starting a stream without an effect
+
+        # Increment gen on the COMP itself — kills ALL previous streams
+        # (including orphans from old extension instances)
+        gen = self.ownerComp.fetch('_stream_gen', 0) + 1
+        self.ownerComp.store('_stream_gen', gen)
+        self._effect_streaming = True
+        self._last_frame_time = 0
+        self._frame_count = 0  # Reset frame counter for this stream
+        # Start capture loop — delay 10 frames to let the effect TOP cook
+        run("args[0]._streamEffectFrame(args[1])", self, gen,
+            delayFrames=10, delayRef=self.ownerComp)
+        print(f"[WebUI Panel] Effect stream started (gen={gen}, effect='{effect_name}')")
+
+    def _stopEffectStream(self):
+        """Stops the streaming loop and deactivates all effects to save resources."""
+        if not self._effect_streaming:
+            return  # Not streaming — nothing to stop
+        self._effect_streaming = False
+        # Increment gen on the COMP — kills any pending run() chains
+        gen = self.ownerComp.fetch('_stream_gen', 0) + 1
+        self.ownerComp.store('_stream_gen', gen)
+        # Deactivate all effects — no wasted cooking
+        bg_effects = self._getBgEffectsContainer()
+        if bg_effects:
+            try:
+                bg_effects.ext.BgEffectContainerExt.DeactivateAll()
+            except Exception as e:
+                print(f"[WebUI Panel] DeactivateAll error: {e}")
+        print("[WebUI Panel] Effect stream stopped.")
+
+    def _getBgEffectsContainer(self):
+        """Returns the bg_effects baseCOMP from the parent network, or None."""
+        try:
+            return self.ownerComp.parent().op('bg_effects')
+        except Exception:
+            return None
+
+    def _streamEffectFrame(self, gen):
+        """Grabs one frame from the effect TOP, encodes as JPEG, injects into browser.
+        Self-scheduling loop — calls itself via run() until stopped."""
+        import time
+        import tempfile
+
+        # Guard: stale generation (checks COMP storage, not self) or streaming stopped
+        current_gen = self.ownerComp.fetch('_stream_gen', 0)
+        if gen != current_gen or not self._effect_streaming:
+            return
+
+        # Time-based FPS control
+        now = time.time()
+        target_fps = 24
+        if hasattr(self.ownerComp.par, 'Pagebgfps'):
+            try:
+                target_fps = max(1, int(self.ownerComp.par.Pagebgfps.eval()))
+            except Exception:
+                pass
+        interval = 1.0 / target_fps
+
+        if self._last_frame_time > 0 and (now - self._last_frame_time) < interval * 0.8:
+            # Too soon — reschedule 1 frame later
+            run("args[0]._streamEffectFrame(args[1])", self, gen,
+                delayFrames=1, delayRef=self.ownerComp)
+            return
+
+        # 1. Get the effect TOP
+        effect_top = self._getEffectTop()
+        if not effect_top:
+            # Log this only once every ~60 retries (~2 seconds at 30fps)
+            if not hasattr(self, '_null_top_count'):
+                self._null_top_count = 0
+            self._null_top_count += 1
+            if self._null_top_count <= 3 or self._null_top_count % 60 == 0:
+                print(f"[WebUI Panel] Stream: effect_top is None "
+                      f"(retry #{self._null_top_count}, gen={gen})")
+            run("args[0]._streamEffectFrame(args[1])", self, gen,
+                delayFrames=5, delayRef=self.ownerComp)
+            return
+
+        if effect_top.width == 0:
+            print(f"[WebUI Panel] Stream: effect_top '{effect_top.path}' "
+                  f"has width=0 (not cooked yet), retrying...")
+            run("args[0]._streamEffectFrame(args[1])", self, gen,
+                delayFrames=5, delayRef=self.ownerComp)
+            return
+
+        # Reset the null counter on success
+        self._null_top_count = 0
+
+        try:
+            # 2. Save as JPEG with user-configured quality
+            quality = 0.85
+            if hasattr(self.ownerComp.par, 'Pagebgjpegquality'):
+                try:
+                    quality = max(0.01, min(1.0,
+                        self.ownerComp.par.Pagebgjpegquality.eval() / 100.0))
+                except Exception:
+                    pass
+
+            # 3. Double-buffer: alternate between two files to avoid
+            #    the read-while-write race condition that causes flickering.
+            #    While the browser displays buffer A, TD writes to buffer B.
+            buf = self._stream_buffer_idx
+            self._stream_buffer_idx = 1 - buf  # Toggle 0↔1 for next frame
+
+            tmp_path = os.path.join(
+                tempfile.gettempdir(),
+                f'_td_bg_{self.ownerComp.name}_{buf}.jpg'
+            )
+            effect_top.save(tmp_path, quality=quality)
+
+            # 4. Build a file:// URL with cache-buster timestamp.
+            #    This avoids the 8192 char executeJavaScript limit.
+            file_url = 'file:///' + tmp_path.replace('\\', '/').replace(' ', '%20')
+            cache_buster = f'?t={now}'
+            frame_url = file_url + cache_buster
+
+            # 5. Inject into browser — preloads via new Image() then swaps
+            self._execJS(
+                f"window.TDBackgrounds.updateEffectFrame('{frame_url}')"
+            )
+            self._last_frame_time = now
+
+            # Log first successful frame + periodic heartbeat
+            if not hasattr(self, '_frame_count'):
+                self._frame_count = 0
+            self._frame_count += 1
+            if self._frame_count == 1:
+                print(f"[WebUI Panel] ✓ First frame streamed! "
+                      f"({effect_top.width}x{effect_top.height}, "
+                      f"quality={quality:.0%}, buf={buf})")
+            elif self._frame_count % 300 == 0:
+                print(f"[WebUI Panel] Stream heartbeat: {self._frame_count} frames sent.")
+
+        except Exception as e:
+            print(f"[WebUI Panel] Stream frame error: {e}")
+            import traceback
+            traceback.print_exc()
+
+        # 6. Schedule next frame
+        run("args[0]._streamEffectFrame(args[1])", self, gen,
+            delayFrames=1, delayRef=self.ownerComp)
+
+    def _getEffectTop(self):
+        """Returns the resolved effect TOP operator from bg_effects container.
+        Includes diagnostic logging to trace resolution failures."""
+        bg_effects = self._getBgEffectsContainer()
+        if not bg_effects:
+            if not hasattr(self, '_diag_no_container'):
+                self._diag_no_container = True
+                print(f"[WebUI Panel] _getEffectTop: bg_effects container NOT FOUND "
+                      f"(parent='{self.ownerComp.parent()}')")
+            return None
+
+        if not hasattr(bg_effects.ext, 'BgEffectContainerExt'):
+            if not hasattr(self, '_diag_no_ext'):
+                self._diag_no_ext = True
+                print(f"[WebUI Panel] _getEffectTop: bg_effects exists but "
+                      f"BgEffectContainerExt NOT initialized! "
+                      f"(ext attrs: {dir(bg_effects.ext)})")
+            return None
+
+        effect_name = ''
+        if hasattr(self.ownerComp.par, 'Pagebgeffect'):
+            effect_name = str(self.ownerComp.par.Pagebgeffect.eval())
+        if not effect_name or effect_name == 'none':
+            if not hasattr(self, '_diag_no_name'):
+                self._diag_no_name = True
+                print(f"[WebUI Panel] _getEffectTop: No effect selected "
+                      f"(Pagebgeffect='{effect_name}')")
+            return None
+
+        path = bg_effects.ext.BgEffectContainerExt.GetEffectPath(effect_name)
+        if not path:
+            if not hasattr(self, '_diag_no_path'):
+                self._diag_no_path = True
+                available = bg_effects.ext.BgEffectContainerExt.GetEffectNames()
+                print(f"[WebUI Panel] _getEffectTop: GetEffectPath('{effect_name}') "
+                      f"returned None! Available effects: {available}")
+            return None
+
+        resolved = op(path)
+        if not resolved:
+            if not hasattr(self, '_diag_no_resolve'):
+                self._diag_no_resolve = True
+                print(f"[WebUI Panel] _getEffectTop: op('{path}') returned None! "
+                      f"Path may be invalid or operator doesn't exist.")
+            return None
+
+        # Clear diagnostic flags on success (so they re-fire if issue recurs)
+        for attr in ('_diag_no_container', '_diag_no_ext', '_diag_no_name',
+                     '_diag_no_path', '_diag_no_resolve'):
+            if hasattr(self, attr):
+                delattr(self, attr)
+
+        return resolved
+
+
+    def _refreshEffectsList(self):
+        """Re-scans bg_effects container and updates the effect dropdown."""
+        effect_names = self._getEffectNames()
+        effect_labels = effect_names if effect_names else ['No effects found']
+        effect_values = effect_names if effect_names else ['none']
+
+        try:
+            par = self.ownerComp.par.Pagebgeffect
+            par.menuNames = effect_values
+            par.menuLabels = effect_labels
+            print(f"[WebUI Panel] Refreshed effects list: {len(effect_names)} effects found.")
+        except Exception as e:
+            print(f"[WebUI Panel] Could not refresh effects list: {e}")
+
+    def _getEffectNames(self):
+        """Returns list of available effect names from bg_effects container."""
+        bg_effects = self._getBgEffectsContainer()
+        if bg_effects and hasattr(bg_effects.ext, 'BgEffectContainerExt'):
+            return bg_effects.ext.BgEffectContainerExt.GetEffectNames()
+        return []
+
+    # ------------------------------------------------------------------ #
+    #   HELPERS: Color Conversion
+    # ------------------------------------------------------------------ #
+
+    def _hexToRgb(self, hex_str):
+        """Converts '#RRGGBB' to (r, g, b) floats 0.0–1.0."""
+        h = str(hex_str).strip().lstrip('#')
+        if len(h) == 3:
+            h = h[0]*2 + h[1]*2 + h[2]*2
+        if len(h) < 6:
+            h = h.ljust(6, '0')
+        try:
+            r = int(h[0:2], 16) / 255.0
+            g = int(h[2:4], 16) / 255.0
+            b = int(h[4:6], 16) / 255.0
+        except ValueError:
+            r = g = b = 0.0196  # Fallback to near-black
+        return (r, g, b)
+
+    def _rgbToHex(self, r, g, b):
+        """Converts TD float (0.0–1.0) RGB back to '#RRGGBB'."""
+        ri = max(0, min(255, int(round(r * 255))))
+        gi = max(0, min(255, int(round(g * 255))))
+        bi = max(0, min(255, int(round(b * 255))))
+        return f'#{ri:02X}{gi:02X}{bi:02X}'
+
+    def _readColorPar(self, par_name):
+        """Reads an RGB ParGroup and returns its CSS hex string."""
+        try:
+            pg = getattr(self.ownerComp.parGroup, par_name, None)
+            if pg is None:
+                return '#050505'
+            vals = [p.eval() for p in pg]
+            if len(vals) >= 3:
+                return self._rgbToHex(*vals[:3])
+        except Exception:
+            pass
+        return '#050505'
+
+    # ------------------------------------------------------------------ #
+    #   HELPERS: File System Scanner
+    # ------------------------------------------------------------------ #
+
+    def _scan_directory(self, rel_path, exts):
+        """Scans a directory relative to the project for files with given extensions."""
+        project = self._getProjectPath()
+        if not project:
+            return []
+        folder = os.path.join(project, *rel_path.split('/'))
+        files = []
+        try:
+            if not os.path.exists(folder):
+                os.makedirs(folder, exist_ok=True)
+            for f in os.listdir(folder):
+                if any(f.lower().endswith(ext) for ext in exts):
+                    files.append(f)
+        except Exception as e:
+            print(f"[WebUI Panel] Error scanning directory {rel_path}: {e}")
+        return sorted(files)
 
     # ================================================================== #
     #   WEBSOCKET QUERY HANDLER (Messages FROM the web page)

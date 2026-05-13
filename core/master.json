@@ -43,8 +43,7 @@
                 "#0a1628",
                 "#050505"
             ],
-            "angle": 135,
-            "speed": "15s"
+            "angle": 135
         }
     },
     "attractLoop": {

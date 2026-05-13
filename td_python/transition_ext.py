@@ -1,16 +1,16 @@
 """
-TouchDesigner Web UI - Transition Extension (Ping-Pong)
-=======================================================
-3-input transition engine:
+TouchDesigner Web UI - Transition Extension (Single COMP)
+=========================================================
+Self-contained transition engine — NO physical wires to page panels.
 
-  Input 0 (TOP) = in_current     → page being shown NOW
-  Input 1 (TOP) = in_next        → page transitioning TO
-  Input 2 (TOP) = in_usercustom  → optional external custom transition
+  select_current (Select TOP)    → reads active page's web_render_out
+  select_next    (Select TOP)    → reads target page's web_render_out
+  select_effect  (Select TOP)    → reads active effect from transition_effects/
 
 When GoToPage("page_one") is called:
-  1. Rewire Input 1 ← web_page_one (panel COMP output)
-  2. Blend from in_current → in_next
-  3. When done: rewire Input 0 ← web_page_one, reset blend
+  1. Set select_next ← web_page_one's web_render_out
+  2. Blend from select_current → select_next
+  3. When done: set select_current ← web_page_one, reset blend
 
 NAVIGATION ACTIONS (from HTML data-td-action):
   page:<name>  → go to specific page
@@ -35,20 +35,13 @@ class WebUITransitionExt:
     def __init__(self, ownerComp):
         self.comp = ownerComp
 
-        # Only transition_0 is the primary — it owns the idle system,
-        # attract loop, analytics, and JS overlay injection.
-        # Non-primary transitions (transition_1, etc.) only handle
-        # page blending and navigation. This saves CPU and prevents
-        # duplicate event handling.
-        self._is_primary = (ownerComp.name == 'transition_0')
-
         self._active_page   = ''
         self._target_page   = ''
         self._transitioning = False
         self._nav_map       = {}
         self._page_order    = []
 
-        # Idle timeout state (only used on primary)
+        # Idle timeout state
         self._last_activity      = time.time()
         self._idle_warned        = False
         self._idle_check_active  = False
@@ -60,42 +53,31 @@ class WebUITransitionExt:
         self.NAV_ACTIONS = ('page', 'next', 'back', 'prev', 'previous',
                            'home', 'start', 'reset')
 
-        print(f"[Transition] Initializing {ownerComp.name} (primary={self._is_primary})...")
+        print(f"[Transition] Initializing {ownerComp.name}...")
         self._createInputOutputSlots()
 
         run("args[0]._ensureCustomPars()", self, delayFrames=5,  delayRef=ownerComp)
         run("args[0]._SetupParExec()",     self, delayFrames=8,  delayRef=ownerComp)
         run("args[0].Build()",             self, delayFrames=15, delayRef=ownerComp)
 
-        # Start idle check loop ONLY on the primary transition
-        if self._is_primary:
-            run("args[0]._startIdleCheckLoop()", self, delayFrames=20, delayRef=ownerComp)
+        # Start idle check loop
+        run("args[0]._startIdleCheckLoop()", self, delayFrames=20, delayRef=ownerComp)
 
     # ------------------------------------------------------------------ #
     #  INPUT / OUTPUT SLOTS — created on init
     # ------------------------------------------------------------------ #
 
     def _createInputOutputSlots(self):
-        """Creates exactly 3 In TOPs (current, next, custom) and 1 Out TOP."""
+        """Creates Out TOP only. NO In TOPs — pages are read via Select TOPs."""
         comp = self.comp
 
-        # DESTROY old In TOPs first — TD orders inputConnectors[]
-        # ALPHABETICALLY by In TOP name.  We must ensure:
-        #   in_current < in_next < in_usercustom  (c < n < u)
+        # DESTROY any legacy In TOPs from old architecture
         for name in ('in_current', 'in_next', 'in_custom', 'in_usercustom'):
             old = comp.op(name)
             if old:
                 old.destroy()
 
-        # Recreate — alphabetical order determines connector index:
-        #   inputConnectors[0] = in_current     (top)    ← current page
-        #   inputConnectors[1] = in_next        (middle) ← next page
-        #   inputConnectors[2] = in_usercustom  (bottom) ← empty (user custom)
-        for name, y in [('in_current', 0), ('in_next', -150), ('in_usercustom', -300)]:
-            t = comp.create(inTOP, name)
-            t.nodeX = 0; t.nodeY = y
-
-        # Out TOP
+        # Out TOP only (for transitions_out preview)
         if not comp.op('out1'):
             o = comp.create(outTOP, 'out1')
             o.nodeX = 750; o.nodeY = -150
@@ -106,13 +88,15 @@ class WebUITransitionExt:
 
     def _ensureCustomPars(self):
         if any(p.name == 'Settings' for p in self.comp.customPages):
-            # Migration for existing components: add Idleaction if it doesn't exist
+            # Migration for existing components: add missing parameters
             s = [p for p in self.comp.customPages if p.name == 'Settings'][0]
             if not hasattr(self.comp.par, 'Idleaction'):
                 ia = s.appendMenu('Idleaction', label='On Idle Timeout')[0]
                 ia.menuNames  = ['home', 'attract']
                 ia.menuLabels = ['Go to Home Page', 'Play Attract Loop']
                 ia.val = 'attract'
+            # Note: Transitioneffect + Refresheffects are on the Page Manager tab
+            # (created dynamically in _buildPageManagerTab)
             return
 
         # Also clean up legacy tab names from previous versions
@@ -124,8 +108,8 @@ class WebUITransitionExt:
 
         # ── Section: Transition ──
         tt = s.appendMenu('Transitiontype', label='Transition Type')[0]
-        tt.menuNames  = ['fade', 'slideleft', 'slideright', 'custom']
-        tt.menuLabels = ['Fade', 'Slide Left', 'Slide Right', 'Custom']
+        tt.menuNames  = ['fade', 'slideleft', 'slideright']
+        tt.menuLabels = ['Fade', 'Slide Left', 'Slide Right']
         tt.val = 'fade'
 
         dur = s.appendFloat('Duration', label='Duration (sec)')[0]
@@ -181,7 +165,7 @@ class WebUITransitionExt:
             par_exec.text = code
         try: par_exec.par.op = self.comp.path
         except: pass
-        try: par_exec.par.pars = 'Resetidle'
+        try: par_exec.par.pars = 'Resetidle Refresheffects'
         except: pass
         try: par_exec.par.pulse = True
         except AttributeError: pass
@@ -195,6 +179,8 @@ class WebUITransitionExt:
         self._updateStatus("Building...")
         try:
             self._buildBlendNetwork()
+            # Auto-populate the transition effects dropdown
+            self._refreshEffectsList()
             self._updateStatus(f"Ready. Page: {self._active_page or '(none)'}")
             print("[Transition] Blend network built.")
         except Exception as e:
@@ -220,14 +206,19 @@ class WebUITransitionExt:
         if page_list:
             first = page_list[0]
             self._active_page = first
+
+            # Wire initial page via Select TOP (no physical connection)
+            self._wirePanel('current', first)
             self._applyBlend(0.0)
             self._updateActivePage()
             self._updateStatus(f"Ready. Page: {first}")
 
-            # Auto-start idle tracking on primary only
-            if self._is_primary:
-                self._last_activity = time.time()
-                self._session_active = True
+            # Build Page Manager tab with per-page controls
+            self._buildPageManagerTab(page_list)
+
+            # Auto-start idle tracking
+            self._last_activity = time.time()
+            self._session_active = True
 
     def GoToPage(self, page_name):
         """Navigate to a page by name."""
@@ -317,7 +308,7 @@ class WebUITransitionExt:
                 if self._page_order:
                     self.GoToPage(self._page_order[0])
             elif action == 'reset':
-                self._wirePanel(0, self._active_page)
+                self._wirePanel('current', self._active_page)
                 self._applyBlend(0.0)
         else:
             # ── Non-nav (pulse) → forward to source panel ──
@@ -332,24 +323,27 @@ class WebUITransitionExt:
             self._finishTransition()
 
     # ------------------------------------------------------------------ #
-    #  DYNAMIC WIRING — connects panel COMPs to our 3 inputs
+    #  DYNAMIC WIRING — changes Select TOP paths (no physical wires)
     # ------------------------------------------------------------------ #
 
-    def _wirePanel(self, input_index, page_name):
-        """Wires a panel COMP's output to one of our input connectors.
-        input_index: 0 = in_current, 1 = in_next, 2 = in_usercustom"""
-        panel = self.comp.parent().op(f'web_{page_name}')
-        if not panel:
-            print(f"[Transition] Wire: panel 'web_{page_name}' not found.")
+    def _wirePanel(self, slot, page_name):
+        """Points a Select TOP at a page panel's web_render_out.
+        slot: 'current' or 'next' — maps to select_current / select_next."""
+        select_name = f'select_{slot}'
+        sel = self.comp.op(select_name)
+        if not sel:
+            print(f"[Transition] Wire: Select TOP '{select_name}' not found.")
             return
 
-        try:
-            conn = self.comp.inputConnectors[input_index]
-            conn.disconnect()
-            conn.connect(panel.outputConnectors[0])
-            print(f"[Transition] Wire: Input {input_index} ← {panel.name}")
-        except Exception as e:
-            print(f"[Transition] Wire error (input {input_index}, {page_name}): {e}")
+        panel_name = f'web_{page_name}'
+        panel = self.comp.parent().op(panel_name)
+        if not panel:
+            print(f"[Transition] Wire: panel '{panel_name}' not found.")
+            return
+
+        # Read the page's web render output — the Null TOP inside the panel
+        sel.par.top = f'../{panel_name}/web_render_out'
+        print(f"[Transition] Wire: {select_name} → ../{panel_name}/web_render_out")
 
     # ------------------------------------------------------------------ #
     #  STATE MACHINE
@@ -369,8 +363,20 @@ class WebUITransitionExt:
         # Activate incoming panel
         self._setPanelActive(target_page, True)
 
-        # Rewire Input 1 ← incoming panel
-        self._wirePanel(1, target_page)
+        # Rewire select_next ← incoming panel
+        self._wirePanel('next', target_page)
+
+        # Activate custom effect if selected
+        effect_name = self._getSelectedEffect()
+        if effect_name and effect_name != 'none':
+            te = self.comp.parent().op('transition_effects')
+            if te and hasattr(te.ext, 'TransitionEffectContainerExt'):
+                te.ext.TransitionEffectContainerExt.ActivateEffect(effect_name)
+                # Update select_effect to point to the right out1
+                sel = self.comp.op('select_effect')
+                path = te.ext.TransitionEffectContainerExt.GetEffectPath(effect_name)
+                if sel:
+                    sel.par.top = path or ''
 
         self._updateEffectSwitch()
 
@@ -386,8 +392,8 @@ class WebUITransitionExt:
         self._applyBlend(1.0)
         old_page = self._active_page
 
-        # Rewire Input 0 ← new page (now current)
-        self._wirePanel(0, self._target_page)
+        # Rewire select_current ← new page (now current)
+        self._wirePanel('current', self._target_page)
         self._applyBlend(0.0)
 
         self._active_page   = self._target_page
@@ -398,6 +404,11 @@ class WebUITransitionExt:
         if old_page and old_page != self._active_page:
             run("args[0]._setPanelActive(args[1], False)",
                 self, old_page, delayFrames=3, delayRef=self.comp)
+
+        # Deactivate transition effects (save GPU) — deferred by 2 frames
+        # to avoid clearing select_effect before the switch reads the final frame
+        run("args[0]._deactivateTransitionEffects()", self,
+            delayFrames=2, delayRef=self.comp)
 
         self._updateActivePage()
         self._updateStatus(f"Idle. Page: {self._active_page}")
@@ -439,12 +450,12 @@ class WebUITransitionExt:
 
         ta = self.comp.op('transform_a')
         tb = self.comp.op('transform_b')
-        in_cur = self.comp.op('in_current')
+        sel_cur = self.comp.op('select_current')
         if ta and tb:
-            w = 1920.0
-            if in_cur:
-                try: w = float(in_cur.width) if in_cur.width else 1920.0
-                except: w = 1920.0
+            w = float(self.comp.parent().width) if self.comp.parent() else 1920.0
+            if sel_cur:
+                try: w = float(sel_cur.width) if sel_cur.width else w
+                except: pass
 
             tt = self._getType()
             if tt == 'slideleft':
@@ -456,8 +467,16 @@ class WebUITransitionExt:
 
     def _updateEffectSwitch(self):
         se  = self.comp.op('switch_effect')
-        idx = {'fade': 0, 'slideleft': 1, 'slideright': 1, 'custom': 2}.get(self._getType(), 0)
-        if se: se.par.index = idx
+        if not se:
+            return
+        # If a custom effect is selected, use input 2 (select_effect)
+        effect_name = self._getSelectedEffect()
+        if effect_name and effect_name != 'none':
+            se.par.index = 2
+        else:
+            # Built-in: fade=0, slide=1
+            idx = {'fade': 0, 'slideleft': 1, 'slideright': 1}.get(self._getType(), 0)
+            se.par.index = idx
 
     def _ease(self, t):
         try: mode = self.comp.par.Easing.eval()
@@ -492,13 +511,16 @@ class WebUITransitionExt:
             return
         except:
             pass
-        # Fallback: set explicit resolution matching web render output
+        # Fallback: set explicit resolution matching parent container
         try:
-            # Try to read from our input In TOPs
-            in_cur = self.comp.op('in_current')
-            if in_cur and in_cur.width > 0 and in_cur.height > 0:
-                top.par.resolutionw = in_cur.width
-                top.par.resolutionh = in_cur.height
+            # Try to read from our Select TOP
+            sel_cur = self.comp.op('select_current')
+            if sel_cur and sel_cur.width > 0 and sel_cur.height > 0:
+                top.par.resolutionw = sel_cur.width
+                top.par.resolutionh = sel_cur.height
+            elif self.comp.parent():
+                top.par.resolutionw = self.comp.parent().width
+                top.par.resolutionh = self.comp.parent().height
             else:
                 top.par.resolutionw = 1920
                 top.par.resolutionh = 1080
@@ -512,21 +534,20 @@ class WebUITransitionExt:
     def _buildBlendNetwork(self):
         comp = self.comp
 
-        # ── Ensure In TOPs exist (baseCOMP doesn't auto-create these) ──
-        in_cur = comp.op('in_current')
-        if not in_cur:
-            in_cur = comp.create(inTOP, 'in_current')
-        in_cur.nodeX = 0; in_cur.nodeY = 0
+        # ── Destroy any legacy In TOPs from old architecture ──
+        for name in ('in_current', 'in_next', 'in_usercustom', 'in_custom'):
+            old = comp.op(name)
+            if old:
+                old.destroy()
 
-        in_nxt = comp.op('in_next')
-        if not in_nxt:
-            in_nxt = comp.create(inTOP, 'in_next')
-        in_nxt.nodeX = 0; in_nxt.nodeY = -150
+        # ── Select TOPs: read page panels via path (no physical wires) ──
+        sel_cur = comp.op('select_current') or comp.create(selectTOP, 'select_current')
+        sel_cur.nodeX = 0; sel_cur.nodeY = 0
+        # Path is set dynamically by _wirePanel('current', page_name)
 
-        in_cus = comp.op('in_usercustom')
-        if not in_cus:
-            in_cus = comp.create(inTOP, 'in_usercustom')
-        in_cus.nodeX = 0; in_cus.nodeY = -300
+        sel_nxt = comp.op('select_next') or comp.create(selectTOP, 'select_next')
+        sel_nxt.nodeX = 0; sel_nxt.nodeY = -150
+        # Path is set dynamically by _wirePanel('next', page_name)
 
         # ── Timer ──
         timer = comp.op('timer1') or comp.create(timerCHOP, 'timer1')
@@ -547,12 +568,12 @@ class WebUITransitionExt:
             "        ext.WebUITransitionExt.OnTimer(channel, sampleIndex, val, prev)\n"
         )
 
-        # ── Cross TOP (fade): in_current × in_next ──
+        # ── Cross TOP (fade): select_current × select_next ──
         cross = comp.op('cross1') or comp.create(crossTOP, 'cross1')
         cross.nodeX = 200; cross.nodeY = -50; cross.par.cross = 0.0
-        try: cross.inputConnectors[0].connect(in_cur)
+        try: cross.inputConnectors[0].connect(sel_cur)
         except: pass
-        try: cross.inputConnectors[1].connect(in_nxt)
+        try: cross.inputConnectors[1].connect(sel_nxt)
         except: pass
         self._setUseInputRes(cross)  # AFTER inputs connected
 
@@ -561,7 +582,7 @@ class WebUITransitionExt:
         ta.nodeX = 200; ta.nodeY = -150; ta.par.tx = 0
         try: ta.par.extend = 'black'
         except: pass
-        try: ta.inputConnectors[0].connect(in_cur)
+        try: ta.inputConnectors[0].connect(sel_cur)
         except: pass
         self._setUseInputRes(ta)  # AFTER input connected
 
@@ -570,7 +591,7 @@ class WebUITransitionExt:
         tb.nodeX = 200; tb.nodeY = -300; tb.par.tx = 0
         try: tb.par.extend = 'black'
         except: pass
-        try: tb.inputConnectors[0].connect(in_nxt)
+        try: tb.inputConnectors[0].connect(sel_nxt)
         except: pass
         self._setUseInputRes(tb)  # AFTER input connected
 
@@ -585,14 +606,19 @@ class WebUITransitionExt:
         except: pass
         self._setUseInputRes(cs)  # AFTER inputs connected
 
-        # ── Switch Effect: 0=Fade, 1=Slide, 2=Custom ──
+        # ── Select TOP: reads active effect from transition_effects container ──
+        sel_eff = comp.op('select_effect') or comp.create(selectTOP, 'select_effect')
+        sel_eff.nodeX = 400; sel_eff.nodeY = -300
+        sel_eff.par.top = ''  # Set dynamically in _startTransition()
+
+        # ── Switch Effect: 0=Fade, 1=Slide, 2=Custom (from transition_effects) ──
         se = comp.op('switch_effect') or comp.create(switchTOP, 'switch_effect')
         se.nodeX = 600; se.nodeY = -150; se.par.index = 0
         try: se.inputConnectors[0].connect(cross)
         except: pass
         try: se.inputConnectors[1].connect(cs)
         except: pass
-        try: se.inputConnectors[2].connect(in_cus)
+        try: se.inputConnectors[2].connect(sel_eff)
         except: pass
         self._setUseInputRes(se)  # AFTER inputs connected
         # Prevent sub-pixel interpolation blur on the switch
@@ -633,14 +659,14 @@ class WebUITransitionExt:
         if par_exec:
             par_exec.nodeX = 200; par_exec.nodeY = 150
 
-        print("[Transition] Network: in_current/in_next/in_usercustom → switch_effect → out1")
+        print("[Transition] Network: select_current/select_next → select_effect → switch_effect → out1")
 
     # ------------------------------------------------------------------ #
     #  HELPERS
     # ------------------------------------------------------------------ #
 
     def _claimBackgroundTop(self):
-        """Sets the parent container's Background TOP to './transition_0_out'
+        """Sets the parent container's Background TOP to './transitions_out'
         which is a Null TOP wired to this transition's output.
 
         Called from _startTransition() and ForcePage() only — NOT from
@@ -648,7 +674,7 @@ class WebUITransitionExt:
         tries to claim on startup and the last one wins."""
         try:
             parent = self.comp.parent()
-            target = './transition_0_out'
+            target = './transitions_out'
             current = ''
             try:
                 current = parent.par.top.eval()
@@ -675,6 +701,131 @@ class WebUITransitionExt:
         """Handles pulse parameter events from par_exec."""
         if par.name == 'Resetidle':
             self.ResetIdleTimer()
+        elif par.name == 'Refresheffects':
+            self._refreshEffectsList()
+
+    # ------------------------------------------------------------------ #
+    #  PAGE MANAGER TAB
+    # ------------------------------------------------------------------ #
+
+    def _buildPageManagerTab(self, page_list):
+        """Dynamically creates a 'Page Manager' custom page with:
+        - Global default transition effect at the top
+        - Per-page sections with active toggle and effect override
+
+        Called from SetNavMap() after the page list is established.
+        Destroys and recreates the page each time to reflect current pages.
+        """
+        # Remove old Page Manager tab if it exists
+        for page in list(self.comp.customPages):
+            if page.name == 'Page Manager':
+                page.destroy()
+
+        pm = self.comp.appendCustomPage('Page Manager')
+
+        # ── Get available transition effect names ──
+        container = self.comp.parent().op('transition_effects')
+        effect_names = []
+        if container and hasattr(container.ext, 'TransitionEffectContainerExt'):
+            effect_names = container.ext.TransitionEffectContainerExt.GetEffectNames()
+
+        # ==============================================================
+        #  SECTION: Global Default
+        # ==============================================================
+        te = pm.appendMenu('Transitioneffect', label='Default Effect')[0]
+        te.menuNames = ['none'] + effect_names
+        te.menuLabels = ['None (Built-in)'] + effect_names
+        te.val = 'none'
+        te.default = 'none'
+
+        pm.appendPulse('Refresheffects', label='Refresh Effect List')
+
+        # Per-page effect override menus
+        override_names = ['inherit', 'none'] + effect_names
+        override_labels = ['Use Global Default', 'None (Built-in)'] + effect_names
+
+        # ==============================================================
+        #  SECTIONS: Per-Page Overrides
+        # ==============================================================
+        for i, page_name in enumerate(page_list):
+            safe = page_name.replace(' ', '').replace('-', '').replace('_', '')
+
+            # ── Active toggle (starts a new visual section) ──
+            par_active = pm.appendToggle(
+                f'Pg{safe}active', label=f'{page_name}'
+            )
+            if len(par_active) > 0:
+                par_active[0].val = True
+                par_active[0].default = True
+                par_active[0].startSection = True
+
+            # ── Transition effect override ──
+            par_effect = pm.appendMenu(
+                f'Pg{safe}effect', label=f'Effect Override'
+            )
+            if len(par_effect) > 0:
+                par_effect[0].menuNames = override_names
+                par_effect[0].menuLabels = override_labels
+                par_effect[0].val = 'inherit'
+                par_effect[0].default = 'inherit'
+
+        print(f"[Transition] Page Manager: {len(page_list)} pages configured.")
+
+    # ------------------------------------------------------------------ #
+    #  TRANSITION EFFECT HELPERS
+    # ------------------------------------------------------------------ #
+
+    def _refreshEffectsList(self):
+        """Re-scans transition_effects container and updates the menu.
+        Silently skips if Transitioneffect param doesn't exist yet
+        (it's created in _buildPageManagerTab, which runs after Build)."""
+        if not hasattr(self.comp.par, 'Transitioneffect'):
+            return  # Not ready yet — will be called again after SetNavMap
+
+        container = self.comp.parent().op('transition_effects')
+        names = ['none']
+        labels = ['None (Built-in)']
+        if container and hasattr(container.ext, 'TransitionEffectContainerExt'):
+            effect_names = container.ext.TransitionEffectContainerExt.GetEffectNames()
+            names += effect_names
+            labels += effect_names
+        try:
+            self.comp.par.Transitioneffect.menuNames = names
+            self.comp.par.Transitioneffect.menuLabels = labels
+            print(f"[Transition] Effects list refreshed: {names}")
+        except Exception as e:
+            print(f"[Transition] Could not refresh effects list: {e}")
+
+    def _getSelectedEffect(self):
+        """Returns the transition effect name to use.
+        Priority: per-page override (Page Manager) → global setting → 'none'."""
+        # Check per-page override on the OUTGOING page (from Page Manager tab)
+        if self._active_page:
+            safe = self._active_page.replace(' ', '').replace('-', '').replace('_', '')
+            par_name = f'Pg{safe}effect'
+            if hasattr(self.comp.par, par_name):
+                try:
+                    page_effect = str(getattr(self.comp.par, par_name).eval())
+                    if page_effect and page_effect != 'inherit':
+                        return page_effect
+                except:
+                    pass
+        # Fall back to global setting on this COMP
+        try:
+            return str(self.comp.par.Transitioneffect.eval())
+        except:
+            return 'none'
+
+    def _deactivateTransitionEffects(self):
+        """Deactivates all transition effects and clears the select_effect path.
+        Called on a 2-frame delay from _finishTransition() to prevent a
+        1-frame black flash (the switch needs the last frame before we clear)."""
+        te = self.comp.parent().op('transition_effects')
+        if te and hasattr(te.ext, 'TransitionEffectContainerExt'):
+            te.ext.TransitionEffectContainerExt.DeactivateAll()
+        sel = self.comp.op('select_effect')
+        if sel:
+            sel.par.top = ''
 
     # ------------------------------------------------------------------ #
     #  IDLE TIMEOUT SYSTEM
@@ -685,8 +836,6 @@ class WebUITransitionExt:
         Also starts a new analytics session if none is active.
         IMPORTANT: Does nothing while the attract loop is active — the only
         way to leave that state is OnAttractDismissed()."""
-        if not self._is_primary:
-            return   # Only the primary transition manages idle
         if self._attract_loop_active:
             return   # Ignore ALL activity while the attract overlay is showing
 
@@ -763,11 +912,9 @@ class WebUITransitionExt:
         - 'home'    → navigate to home page immediately.
         - 'attract' → navigate home first, THEN show the attract loop
                        overlay on the home page.  The overlay is a
-                       fullscreen CSS layer; showing it on the home page
+                       fullscreen CSS layer; showing it on a known page
                        guarantees we are on a known, initialized page.
                        The overlay stays until the user clicks/touches."""
-        if not self._is_primary:
-            return
         print("[Transition] Idle timeout fired.")
 
         # End analytics session (records drop-off page)
@@ -1051,8 +1198,6 @@ class WebUITransitionExt:
           4. Reset the idle timer so a new countdown begins.
           5. Start a fresh analytics session.
         """
-        if not self._is_primary:
-            return
         if not self._attract_loop_active:
             return   # Not in attract state — nothing to do
 

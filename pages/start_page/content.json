@@ -26,5 +26,13 @@
     "animations": {
         "spinSpeed": "10s",
         "panelFade": "1.5s"
+    },
+    "background": {
+        "type": "td-effect",
+        "config": {
+            "color": "#E6E6E6",
+            "effectOpacity": 1.0,
+            "effect": "animated_circle"
+        }
     }
 }

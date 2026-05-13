@@ -45,7 +45,7 @@ class WebUIMasterExt:
     ]
     
     BACKGROUND_TYPES = [
-        'solid', 'gradient', 'animated-gradient', 'image', 'video', 'particles'
+        'solid', 'gradient', 'image', 'video'
     ]
 
     # ------------------------------------------------------------------ #
@@ -162,7 +162,7 @@ class WebUIMasterExt:
                 "\n"
                 "    page_id, payload = message.split('|', 1)\n"
                 "    _root = webServerDAT.parent().parent()\n"
-                "    trans = _root.op('transition_0')\n"
+                "    trans = _root.op('transitions')\n"
                 "\n"
                 "    # ── Attract loop dismissed → route to transition ext ──\n"
                 "    if payload == 'attract:dismissed':\n"
@@ -281,17 +281,37 @@ class WebUIMasterExt:
 
     def BuildParameters(self):
         """
-        Reads master.json and creates Custom Parameter pages for every
-        configurable setting. Call this once on project startup.
+        Reads master.json and builds the custom parameters dynamically.
+        Deletes old auto-generated pages and rebuilds them.
         """
-        data = self._readMasterJson()
-        if not data:
-            print("[WebUI Master] Warning: master.json is empty or missing.")
+        import os
+        import json
+        master_path = self._getMasterJsonPath()
+
+        # Ensure standard asset directories exist
+        for d in [
+            'assets/fonts', 'assets/music', 'assets/svg', 'assets/qr_codes',
+            'assets/images/background', 'assets/videos/background',
+            'assets/videos/attract_loop'
+        ]:
+            folder = os.path.join(project.folder, *d.split('/'))
+            if not os.path.exists(folder):
+                try: os.makedirs(folder, exist_ok=True)
+                except: pass
+
+        if not master_path or not os.path.exists(master_path):
+            print("[WebUI Master] Cannot find master.json (or it is empty/missing).")
             return
 
         self._suppress_callbacks = True
         
         try:
+            # ---- Load master.json data ---- #
+            data = self._readMasterJson()
+            if not data:
+                print("[WebUI Master] master.json is empty or could not be read.")
+                return
+
             # ---- Clear old auto-generated pages ---- #
             auto_pages = ['Themecolors', 'Theme Colors', 'Typography',
                           'Theme Typography', 'Cursor', 'Scrollbar',
@@ -335,15 +355,49 @@ class WebUIMasterExt:
                             for i, v in enumerate([r, g, b]):
                                 par[i].default = v
                                 par[i].val = v
+                    
+                    if key in ('textPrimary', 'accentPrimary', 'bgBase'):
+                        par[0].startSection = True
 
             # =================== TYPOGRAPHY ============================ #
             typo = data.get('theme', {}).get('typography', {})
             if typo:
                 page = self.ownerComp.appendCustomPage('Typography')
+                
+                # Scan for fonts
+                font_files = self._scan_directory('assets/fonts', ['.ttf', '.woff', '.woff2', '.otf'])
+                font_families = []
+                for f in font_files:
+                    family = f.split('-')[0].split('.')[0]
+                    if family not in font_families:
+                        font_families.append(family)
+                if not font_families:
+                    font_families = ['sans-serif']
+                    
                 for key, value in typo.items():
                     san_name = self._sanitizeParName('Typo', key)
                     self._par_to_json[san_name] = ('typography', key)
-                    if key == 'scaleRatio':
+                    
+                    if key in ('fontHeading', 'fontBody'):
+                        par = page.appendMenu(
+                            san_name,
+                            label=self._camelToLabel(key)
+                        )
+                        if len(par) > 0:
+                            menu_names = [f"'{f}', sans-serif" for f in font_families]
+                            par[0].menuNames = menu_names
+                            par[0].menuLabels = font_families
+                            try:
+                                par[0].default = str(value)
+                                par[0].val = str(value)
+                            except:
+                                if menu_names:
+                                    par[0].default = menu_names[0]
+                                    par[0].val = menu_names[0]
+                            if key == 'fontHeading':
+                                par[0].startSection = True
+
+                    elif key == 'scaleRatio':
                         par = page.appendFloat(
                             san_name,
                             label=self._camelToLabel(key)
@@ -361,6 +415,8 @@ class WebUIMasterExt:
                         if len(par) > 0:
                             par[0].default = str(value)
                             par[0].val = str(value)
+                            if key == 'baseFontSize':
+                                par[0].startSection = True
 
             # ===================== CURSOR & HAPTIC ===================== #
             cursor = data.get('cursor', {})
@@ -424,7 +480,7 @@ class WebUIMasterExt:
                     par[0].default = scrollbar.get('width', '8px')
                     par[0].val = scrollbar.get('width', '8px')
 
-            # NOTE: Transition settings are managed by the transition_0
+            # NOTE: Transition settings are managed by the transitions
             # COMP's own Settings tab — not duplicated here.
 
             # ==================== BACKGROUND =========================== #
@@ -466,16 +522,31 @@ class WebUIMasterExt:
                     par[0].min = 0
                     par[0].max = 360
                 
-                par = page.appendStr('Bgspeed', label='Animation Speed')
-                if len(par) > 0:
-                    par[0].default = config.get('speed', '15s')
-                    par[0].val = config.get('speed', '15s')
                 
                 # ── Section: Media ──
-                par = page.appendStr('Bgsrc', label='Image / Video Source')
+                base_path_bg_img = '../../assets/images/background/'
+                base_path_bg_vid = '../../assets/videos/background/'
+                bg_img_files = self._scan_directory('assets/images/background', ['.png', '.jpg', '.jpeg', '.webp', '.svg'])
+                bg_vid_files = self._scan_directory('assets/videos/background', ['.mp4', '.webm', '.mov'])
+                
+                bg_files = bg_img_files + bg_vid_files
+                bg_paths = [base_path_bg_img + f for f in bg_img_files] + [base_path_bg_vid + f for f in bg_vid_files]
+                
+                if not bg_files:
+                    bg_paths = ['none']
+                    bg_files = ['No background media found']
+
+                par = page.appendMenu('Bgsrc', label='Media Source')
                 if len(par) > 0:
-                    par[0].default = config.get('src', '')
-                    par[0].val = config.get('src', '')
+                    par[0].menuNames = bg_paths
+                    par[0].menuLabels = bg_files
+                    saved_src = config.get('src', '')
+                    if saved_src and saved_src in bg_paths:
+                        par[0].default = saved_src
+                        par[0].val = saved_src
+                    else:
+                        par[0].default = bg_paths[0]
+                        par[0].val = bg_paths[0]
                     par[0].startSection = True
                 
                 par = page.appendFloat('Bgopacity', label='Opacity')
@@ -485,14 +556,6 @@ class WebUIMasterExt:
                     par[0].min = 0.0
                     par[0].max = 1.0
                 
-                # ── Section: Particles ──
-                par = page.appendInt('Bgparticlecount', label='Particle Count')
-                if len(par) > 0:
-                    par[0].default = int(config.get('count', 50))
-                    par[0].val = int(config.get('count', 50))
-                    par[0].min = 1
-                    par[0].max = 200
-                    par[0].startSection = True
 
             # =================== ATTRACT LOOP ========================== #
             attract = data.get('attractLoop', {})
@@ -528,10 +591,25 @@ class WebUIMasterExt:
                     par[0].max = 30
 
                 # ── Section: Video ──
-                par = page.appendStr('Attractsrc', label='Video Source')
+                base_path_al = '../../assets/videos/attract_loop/'
+                al_files = self._scan_directory('assets/videos/attract_loop', ['.mp4', '.webm', '.mov'])
+                al_paths = [base_path_al + f for f in al_files]
+                
+                if not al_files:
+                    al_paths = ['none']
+                    al_files = ['No videos found']
+
+                par = page.appendMenu('Attractsrc', label='Video Source')
                 if len(par) > 0:
-                    par[0].default = attract.get('src', '')
-                    par[0].val = attract.get('src', '')
+                    par[0].menuNames = al_paths
+                    par[0].menuLabels = al_files
+                    saved_src = attract.get('src', '')
+                    if saved_src and saved_src in al_paths:
+                        par[0].default = saved_src
+                        par[0].val = saved_src
+                    else:
+                        par[0].default = al_paths[0]
+                        par[0].val = al_paths[0]
                     par[0].startSection = True
 
                 par = page.appendToggle('Attractmuted', label='Mute Video')
@@ -587,6 +665,25 @@ class WebUIMasterExt:
 
         finally:
             self._suppress_callbacks = False
+
+    # ------------------------------------------------------------------ #
+    #   HELPERS: File System & Paths
+    # ------------------------------------------------------------------ #
+
+    def _scan_directory(self, rel_path, exts):
+        """Scans a directory relative to project.folder for files with given extensions."""
+        import os
+        folder = os.path.join(project.folder, *rel_path.split('/'))
+        files = []
+        try:
+            if not os.path.exists(folder):
+                os.makedirs(folder, exist_ok=True)
+            for f in os.listdir(folder):
+                if any(f.lower().endswith(ext) for ext in exts):
+                    files.append(f)
+        except Exception as e:
+            print(f"[WebUI Master] Error scanning directory {rel_path}: {e}")
+        return sorted(files)
 
     # ------------------------------------------------------------------ #
     #   HELPERS: Naming & Labels
@@ -804,14 +901,10 @@ class WebUIMasterExt:
                 config['colors'] = grad
             elif par_name == 'Bgangle':
                 config['angle'] = float(new_value)
-            elif par_name == 'Bgspeed':
-                config['speed'] = str(new_value)
             elif par_name == 'Bgsrc':
                 config['src'] = str(new_value)
             elif par_name == 'Bgopacity':
                 config['opacity'] = float(new_value)
-            elif par_name == 'Bgparticlecount':
-                config['count'] = int(new_value)
             
             self._writeMasterJson(data)
             bg_payload = json.dumps(bg)
