@@ -548,7 +548,7 @@ class WebUIBootstrapExt:
 
         # Destroy all transition COMPs (transition_0, transition_1, ...)
         for child in list(parent_comp.children):
-            if child.name.startswith('transition_') or child.name == 'transition':
+            if child.name.startswith('transition_') or child.name == 'transition' or child.name == 'custom_effect_transition':
                 child.destroy()
                 print(f"[WebUI Bootstrap] Destroyed {child.name}")
         # Destroy transition switch
@@ -1060,7 +1060,7 @@ class WebUIBootstrapExt:
 
         panel = parent_comp.create(baseCOMP, panel_name)
         # Vertical stacking: Pages laid out vertically, spaced 150px apart
-        panel.nodeX = self.ownerComp.nodeX + 400
+        panel.nodeX = self.ownerComp.nodeX + 200
         panel.nodeY = self.ownerComp.nodeY - 500 - (len(existing_panels) * 150)
 
         # ── Extension: Inject panel_ext.py (synced to disk) ──────────
@@ -1184,6 +1184,36 @@ class WebUIBootstrapExt:
             print("[WebUI Bootstrap] Only 1 page — no transitions needed.")
             return
 
+        # ── Create SINGLE Custom Effect Transition COMP ──
+        # This one COMP handles custom effects for all pages by referencing transition_0
+        custom_name = 'custom_effect_transition'
+        c_comp = parent_comp.op(custom_name)
+        if not c_comp:
+            c_comp = parent_comp.create(baseCOMP, custom_name)
+            # Align perfectly under webUI_Bootstrap in the 0th column
+            c_comp.nodeX = self.ownerComp.nodeX
+            c_comp.nodeY = self.ownerComp.nodeY - 450
+            
+            cpage = c_comp.appendCustomPage('Custom Effects')
+            eff_par = cpage.appendMenu('Effect', label='Select Effect')[0]
+            eff_par.menuNames = ['iris', 'pixelate']
+            eff_par.menuLabels = ['Iris Wipe', 'Pixelate Dissolve']
+
+            # Inject custom_effect_ext.py
+            ext_dat = c_comp.create(textDAT, 'custom_effect_ext')
+            script_path = os.path.join(self.ownerComp.par.Projectpath.eval(), 'td_python', 'custom_effect_ext.py')
+            if os.path.exists(script_path):
+                ext_dat.par.file = script_path
+                ext_dat.par.syncfile = True
+                ext_dat.par.loadonstart = True
+            else:
+                code = self._readScript(self.ownerComp.par.Projectpath.eval(), 'custom_effect_ext.py')
+                if code: ext_dat.text = code
+
+            c_comp.par.extension1 = "me.op('custom_effect_ext').module.CustomEffectExt(me)"
+            c_comp.par.promoteextension1 = True
+            self._reinitExtensions(c_comp)
+
         # (positions are calculated per-transition below)
 
         for i in range(len(pages) - 1):
@@ -1200,7 +1230,7 @@ class WebUIBootstrapExt:
             trans = parent_comp.create(baseCOMP, trans_name)
 
             # Position: Centered horizontally to the right, vertically between page[i] and page[i+1]
-            trans.nodeX = self.ownerComp.nodeX + 650
+            trans.nodeX = self.ownerComp.nodeX + 450
             trans.nodeY = self.ownerComp.nodeY - 575 - (i * 150)
 
             # Inject transition_ext.py
@@ -1277,6 +1307,19 @@ class WebUIBootstrapExt:
                 f"        print('[Bootstrap] {null_name} wire error: ' + str(e))\n"
             )
             run(null_wire_code, delayFrames=45, delayRef=trans)
+
+            # Deferred wiring: connect single custom effect to this transition
+            custom_wire_code = (
+                f"_t = op('{trans_path}')\n"
+                f"_c = op('{parent_comp.path}/{custom_name}')\n"
+                f"if _t and _c:\n"
+                f"    try:\n"
+                f"        _t.inputConnectors[2].connect(_c.outputConnectors[0])\n"
+                f"        print('[Bootstrap] {custom_name} wired to {trans_name} input 2')\n"
+                f"    except Exception as e:\n"
+                f"        print('[Bootstrap] {custom_name} wire error: ' + str(e))\n"
+            )
+            run(custom_wire_code, delayFrames=50, delayRef=trans)
 
         arrow = ' \u2192 '
         chain_str = arrow.join(pages)

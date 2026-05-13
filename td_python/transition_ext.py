@@ -130,15 +130,6 @@ class WebUITransitionExt:
 
         ri = s.appendPulse('Resetidle', label='Reset Idle Timer')
 
-        # ── Section: Actions ──
-        build = s.appendPulse('Build', label='Build')[0]
-        build.startSection = True
-
-        fp = s.appendStr('Forcepage', label='Force To Page')[0]
-        fp.val = ''
-
-        s.appendPulse('Forceswitch', label='Force Switch')
-
         # ── Section: Status (read-only) ──
         ap = s.appendStr('Activepage', label='Active Page')[0]
         ap.readOnly = True; ap.val = ''
@@ -166,7 +157,7 @@ class WebUITransitionExt:
             par_exec.text = code
         try: par_exec.par.op = self.comp.path
         except: pass
-        try: par_exec.par.pars = 'Build Forceswitch Resetidle'
+        try: par_exec.par.pars = 'Resetidle'
         except: pass
         try: par_exec.par.pulse = True
         except AttributeError: pass
@@ -260,19 +251,7 @@ class WebUITransitionExt:
     def GetActivePageName(self):
         return self._active_page
 
-    def ForcePage(self):
-        try:
-            page = self.comp.par.Forcepage.eval().strip()
-            if page and page in self._nav_map:
-                self._wirePanel(0, page)
-                self._wirePanel(1, page)
-                self._active_page = page
-                self._claimBackgroundTop()
-                self._applyBlend(0.0)
-                self._updateActivePage()
-                self._updateStatus(f"Forced to: {page}")
-        except Exception as e:
-            print(f"[Transition] ForcePage error: {e}")
+
 
     def OnButtonEvent(self, payload, source_page_id=''):
         """Handles button events. Nav actions handled here;
@@ -657,11 +636,7 @@ class WebUITransitionExt:
 
     def onPulse(self, par):
         """Handles pulse parameter events from par_exec."""
-        if par.name == 'Build':
-            self.Build()
-        elif par.name == 'Forceswitch':
-            self.ForcePage()
-        elif par.name == 'Resetidle':
+        if par.name == 'Resetidle':
             self.ResetIdleTimer()
 
     # ------------------------------------------------------------------ #
