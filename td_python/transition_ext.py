@@ -178,14 +178,20 @@ class WebUITransitionExt:
             "    ext = par.owner.ext\n"
             "    if hasattr(ext, 'WebUITransitionExt'):\n"
             "        ext.WebUITransitionExt.onPulse(par)\n"
+            "\n"
+            "def onValueChange(par, prev):\n"
+            "    ext = par.owner.ext\n"
+            "    if hasattr(ext, 'WebUITransitionExt'):\n"
+            "        ext.WebUITransitionExt.onParValueChange(par, prev)\n"
         )
-        if 'WebUITransitionExt' not in (par_exec.text or ''):
-            par_exec.text = code
+        par_exec.text = code
         try: par_exec.par.op = self.comp.path
         except: pass
-        try: par_exec.par.pars = 'Resetidle Refresheffects'
+        try: par_exec.par.pars = '*'
         except: pass
         try: par_exec.par.pulse = True
+        except AttributeError: pass
+        try: par_exec.par.valuechange = True
         except AttributeError: pass
 
     # ------------------------------------------------------------------ #
@@ -230,6 +236,9 @@ class WebUITransitionExt:
             self._applyBlend(0.0)
             self._updateActivePage()
             self._updateStatus(f"Ready. Page: {first}")
+
+            # Save current routing before rebuilding Page Manager tab
+            self._saveRouting()
 
             # Build Page Manager tab (navigation routing)
             self._buildPageManagerTab(page_list)
@@ -359,11 +368,33 @@ class WebUITransitionExt:
         if action in self.NAV_ACTIONS:
             print(f'[Transition] Nav: {button_id} → {action} {target_page}')
             if action == 'page' and target_page:
-                # Check for remapped target in Navigation Buttons tab
-                remapped = self._getRemappedTarget(
-                    source_page_id, button_id, target_page
-                )
-                self.GoToPage(remapped)
+                # button_* = single-flow → route through Page Manager graph
+                if button_id.startswith('button_'):
+                    # Check if source page is a dead end (Off)
+                    safe = self._sanitizePageName(source_page_id)
+                    par_name = f'Pg{safe}next'
+                    if hasattr(self.comp.par, par_name):
+                        route = str(getattr(self.comp.par, par_name).eval())
+                        if route == 'off':
+                            print(f"[Transition] Blocked: '{source_page_id}' "
+                                  f"is Off (dead end).")
+                            return
+                    # Determine direction from HTML target hint
+                    try:
+                        cur_idx = self._page_order.index(self._active_page)
+                        tgt_idx = self._page_order.index(target_page)
+                        if tgt_idx > cur_idx:
+                            self.NextPage()
+                        else:
+                            self.PrevPage()
+                    except ValueError:
+                        self.GoToPage(target_page)
+                else:
+                    # menu_* = direct navigation with optional remap
+                    remapped = self._getRemappedTarget(
+                        source_page_id, button_id, target_page
+                    )
+                    self.GoToPage(remapped)
             elif action == 'next':
                 self.NextPage()
             elif action in ('back', 'prev', 'previous'):
@@ -414,6 +445,8 @@ class WebUITransitionExt:
     # ------------------------------------------------------------------ #
 
     def _startTransition(self, target_page):
+        self._pending_attract = False  # Cancel any deferred attract
+        self.ResetIdleTimer()          # Active navigation = active user
         self._transitioning = True
         self._target_page   = target_page
         self._claimBackgroundTop()
@@ -477,6 +510,14 @@ class WebUITransitionExt:
         self._updateActivePage()
         self._updateStatus(f"Idle. Page: {self._active_page}")
 
+        # Ensure attract loop is NOT showing on the new active page
+        # (it may have been auto-started by the JS boot sequence)
+        if not getattr(self, '_pending_attract', False):
+            self._stopAttractOnPage(self._active_page)
+
+        # Hide navigation buttons if the new page is a dead end (Off)
+        self._hideDeadEndButtons(self._active_page)
+
         # Deferred attract trigger (from _onIdleReset — waits for transition)
         if getattr(self, '_pending_attract', False):
             self._pending_attract = False
@@ -494,6 +535,11 @@ class WebUITransitionExt:
         if panel and hasattr(panel.par, 'Active'):
             try: panel.par.Active = active
             except: pass
+        # When activating a panel, defer a JS call to stop any attract overlay
+        # that may have been auto-started by the page's boot sequence
+        if active and not self._attract_loop_active:
+            run("args[0]._stopAttractOnPage(args[1])", self, page_name,
+                delayFrames=10, delayRef=self.comp)
 
     def _updateActivePage(self):
         try:
@@ -715,6 +761,13 @@ class WebUITransitionExt:
             lb.text = "button_id\taction\ttarget_page\tsource\nnone\tnone\tnone\tnone"
         lb.nodeX = 200; lb.nodeY = 300
 
+        # ── Routing Config Table (persists across builds) ──
+        rc = comp.op('routing_config')
+        if not rc:
+            rc = comp.create(tableDAT, 'routing_config')
+            rc.appendRow(['page_name', 'next_page'])
+        rc.nodeX = 400; rc.nodeY = 300
+
         # ── Align Script DATs ──
         ext_dat = comp.op('transition_ext')
         if ext_dat:
@@ -769,6 +822,110 @@ class WebUITransitionExt:
         elif par.name == 'Refresheffects':
             self._refreshEffectsList()
 
+    def onParValueChange(self, par, prev):
+        """Called when a Page Manager dropdown changes — auto-saves routing."""
+        if par.name.startswith('Pg') and par.name.endswith('next'):
+            self._saveRouting()
+
+    # ------------------------------------------------------------------ #
+    #  ROUTING PERSISTENCE
+    # ------------------------------------------------------------------ #
+
+    def _saveRouting(self):
+        """Saves current Page Manager routing to a persistent Table DAT.
+        The routing_config DAT lives inside the transitions COMP and
+        survives across Build cycles and TD project saves."""
+        # Only save if Page Manager params actually exist
+        if not self._page_order:
+            return
+        has_any = False
+        for pn in self._page_order:
+            safe = self._sanitizePageName(pn)
+            if hasattr(self.comp.par, f'Pg{safe}next'):
+                has_any = True
+                break
+        if not has_any:
+            return
+
+        rc = self.comp.op('routing_config')
+        if not rc:
+            rc = self.comp.create(tableDAT, 'routing_config')
+            rc.nodeX = 400; rc.nodeY = 300
+        rc.clear()
+        rc.appendRow(['page_name', 'next_page'])
+        for page_name in self._page_order:
+            safe = self._sanitizePageName(page_name)
+            par_name = f'Pg{safe}next'
+            if hasattr(self.comp.par, par_name):
+                target = str(getattr(self.comp.par, par_name).eval())
+                rc.appendRow([page_name, target])
+        print(f"[Transition] Routing saved: {rc.numRows - 1} pages.")
+
+    def _loadRouting(self):
+        """Reads saved routing from the routing_config Table DAT.
+        Returns dict: {page_name: next_page_name}"""
+        rc = self.comp.op('routing_config')
+        if not rc or rc.numRows < 2:
+            return {}
+        routing = {}
+        for row in range(1, rc.numRows):
+            try:
+                routing[rc[row, 'page_name'].val] = rc[row, 'next_page'].val
+            except:
+                pass
+        return routing
+
+    # ------------------------------------------------------------------ #
+    #  ATTRACT LOOP & DEAD-END BUTTON HELPERS
+    # ------------------------------------------------------------------ #
+
+    def _stopAttractOnPage(self, page_name):
+        """Dismisses attract overlay on a specific page.
+        Skipped if the attract loop is intentionally active (idle timeout)."""
+        if self._attract_loop_active:
+            return  # Don't interfere if attract is intentionally active
+        wt = self._getPanelWebTop(page_name)
+        if wt:
+            try:
+                wt.executeJavaScript(
+                    'if(window.TDAttractLoop && window.TDAttractLoop._active) '
+                    'window.TDAttractLoop.dismiss();'
+                )
+            except:
+                pass
+
+    def _hideDeadEndButtons(self, page_name):
+        """Hides or shows navigation buttons based on dead-end (Off) status.
+        When a page is set to Off in the Page Manager, its button_* elements
+        are hidden since they serve no purpose."""
+        safe = self._sanitizePageName(page_name)
+        par_name = f'Pg{safe}next'
+        is_dead_end = False
+        if hasattr(self.comp.par, par_name):
+            route = str(getattr(self.comp.par, par_name).eval())
+            is_dead_end = (route == 'off')
+
+        wt = self._getPanelWebTop(page_name)
+        if not wt:
+            return
+
+        if is_dead_end:
+            js = """(function(){
+                document.querySelectorAll('[data-td-id^="button_"]').forEach(
+                    function(el){ el.style.display='none'; }
+                );
+            })();"""
+        else:
+            js = """(function(){
+                document.querySelectorAll('[data-td-id^="button_"]').forEach(
+                    function(el){ el.style.display=''; }
+                );
+            })();"""
+        try:
+            wt.executeJavaScript(js)
+        except:
+            pass
+
     # ------------------------------------------------------------------ #
     #  PAGE MANAGER TAB
     # ------------------------------------------------------------------ #
@@ -789,6 +946,9 @@ class WebUITransitionExt:
 
         pm = self.comp.appendCustomPage('Page Manager')
 
+        # Load saved routing to restore user's custom configuration
+        saved_routing = self._loadRouting()
+
         for i, page_name in enumerate(page_list):
             safe = self._sanitizePageName(page_name)
 
@@ -800,8 +960,12 @@ class WebUITransitionExt:
                     menu_names.append(other)
                     menu_labels.append(other)
 
-            # Auto-default: next page in linear order, or 'off' for last
-            default_val = page_list[i + 1] if i + 1 < len(page_list) else 'off'
+            # Restore saved routing if available, else default to linear order
+            seq_default = page_list[i + 1] if i + 1 < len(page_list) else 'off'
+            default_val = saved_routing.get(page_name, seq_default)
+            # Validate: if saved target no longer exists, fall back to sequential
+            if default_val != 'off' and default_val not in page_list:
+                default_val = seq_default
 
             # ── Next Page dropdown (starts a new visual section) ──
             par_next = pm.appendMenu(
