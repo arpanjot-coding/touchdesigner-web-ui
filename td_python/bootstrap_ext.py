@@ -993,11 +993,13 @@ class WebUIBootstrapExt:
         master = parent_comp.op('web_UI')
 
         if master:
+            master.nodeX = self.ownerComp.nodeX
+            master.nodeY = self.ownerComp.nodeY - 200
             print("[WebUI Bootstrap] Master COMP 'web_UI' already exists. Skipping.")
             return
 
         master = parent_comp.create(baseCOMP, 'web_UI')
-        master.nodeX = self.ownerComp.nodeX + 200
+        master.nodeX = self.ownerComp.nodeX
         master.nodeY = self.ownerComp.nodeY - 200
 
         # Inject master_ext.py as a Text DAT and sync it to the file on disk
@@ -1135,15 +1137,20 @@ class WebUIBootstrapExt:
         parent_comp = self.ownerComp.parent()
         startup = parent_comp.op('execute1')
 
+        # Ensure compile_status is placed on top of webUI_Bootstrap
+        c_status = parent_comp.op('compile_status')
+        if c_status:
+            c_status.nodeX = self.ownerComp.nodeX
+            c_status.nodeY = self.ownerComp.nodeY + 150
+
         if startup:
+            startup.nodeX = self.ownerComp.nodeX + 200
+            startup.nodeY = self.ownerComp.nodeY + 150
             print("[WebUI Bootstrap] execute1 DAT already exists. Skipping.")
             return
 
         startup = parent_comp.create(executeDAT, 'execute1')
-        # Place directly above webUI_Bootstrap — same X column, one node-height up.
-        # This keeps the three "control" nodes (execute1, webUI_Bootstrap, compile_status)
-        # in a tidy cluster without overlapping the page/transition rows below.
-        startup.nodeX = self.ownerComp.nodeX
+        startup.nodeX = self.ownerComp.nodeX + 200
         startup.nodeY = self.ownerComp.nodeY + 150
 
         code = (
@@ -1188,11 +1195,15 @@ class WebUIBootstrapExt:
         # This one COMP handles custom effects for all pages by referencing transition_0
         custom_name = 'custom_effect_transition'
         c_comp = parent_comp.op(custom_name)
+        if c_comp:
+            c_comp.nodeX = self.ownerComp.nodeX
+            c_comp.nodeY = self.ownerComp.nodeY - 500
+
         if not c_comp:
             c_comp = parent_comp.create(baseCOMP, custom_name)
             # Align perfectly under webUI_Bootstrap in the 0th column
             c_comp.nodeX = self.ownerComp.nodeX
-            c_comp.nodeY = self.ownerComp.nodeY - 450
+            c_comp.nodeY = self.ownerComp.nodeY - 500
             
             cpage = c_comp.appendCustomPage('Custom Effects')
             eff_par = cpage.appendMenu('Effect', label='Select Effect')[0]
@@ -1346,9 +1357,13 @@ class WebUIBootstrapExt:
         parent_comp = self.ownerComp.parent()
 
         analytics = parent_comp.op('analytics')
+        if analytics:
+            analytics.nodeX = self.ownerComp.nodeX
+            analytics.nodeY = self.ownerComp.nodeY - 350
+            
         if not analytics:
             analytics = parent_comp.create(baseCOMP, 'analytics')
-            analytics.nodeX = self.ownerComp.nodeX + 200
+            analytics.nodeX = self.ownerComp.nodeX
             analytics.nodeY = self.ownerComp.nodeY - 350
             print("[WebUI Bootstrap] Created analytics COMP")
 
