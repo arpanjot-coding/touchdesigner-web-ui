@@ -1096,6 +1096,9 @@ class WebUIBootstrapExt:
         master = parent_comp.create(containerCOMP, 'web_UI')
         master.nodeX = self.ownerComp.nodeX + 400
         master.nodeY = self.ownerComp.nodeY + 300
+        # Push off-screen as sub-panel (keeps internal rendering + thumbnails)
+        try: master.par.leftoffset = -99999; master.par.bottomoffset = -99999
+        except: pass
 
         # Inject master_ext.py as a Text DAT and sync it to the file on disk
         ext_dat = master.create(textDAT, 'master_ext')
@@ -1159,6 +1162,9 @@ class WebUIBootstrapExt:
         # Row 1: Pages laid out horizontally, spaced 400px apart
         panel.nodeX = self.ownerComp.nodeX + 400 + (len(existing_panels) * 400)
         panel.nodeY = self.ownerComp.nodeY
+        # Push off-screen as sub-panel (keeps internal rendering + thumbnails)
+        try: panel.par.leftoffset = -99999; panel.par.bottomoffset = -99999
+        except: pass
 
         # ── Extension: Inject panel_ext.py (synced to disk) ──────────
         ext_dat = panel.create(textDAT, 'panel_ext')
@@ -1294,12 +1300,13 @@ class WebUIBootstrapExt:
             trans = parent_comp.create(containerCOMP, trans_name)
 
             # Position: Row 2, centered between page[i] and page[i+1]
-            # Pages are at X = bootstrap.X + 400 + (page_index * 400)
-            # So transition_i sits at X midpoint of page[i] and page[i+1]
             page_i_x = self.ownerComp.nodeX + 400 + (i * 400)
             page_i1_x = page_i_x + 400
             trans.nodeX = (page_i_x + page_i1_x) // 2
             trans.nodeY = self.ownerComp.nodeY - 400
+            # Push off-screen as sub-panel (keeps internal rendering + thumbnails)
+            try: trans.par.leftoffset = -99999; trans.par.bottomoffset = -99999
+            except: pass
 
             # Inject transition_ext.py
             ext_dat = trans.create(textDAT, 'transition_ext')
