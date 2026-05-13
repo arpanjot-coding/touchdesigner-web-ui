@@ -709,27 +709,9 @@ class WebUIPanelExt:
             
             bg_page.appendPulse('Refresheffects', label='Refresh Effects List')
 
-            # ── Section: Transition Override ──
-            trans_container = self.ownerComp.parent().op('transition_effects')
-            trans_effect_names = []
-            if trans_container and hasattr(trans_container.ext, 'TransitionEffectContainerExt'):
-                trans_effect_names = trans_container.ext.TransitionEffectContainerExt.GetEffectNames()
 
-            trans_menu_names = ['inherit'] + trans_effect_names
-            trans_menu_labels = ['Use Global Default'] + trans_effect_names
-
-            par = bg_page.appendMenu('Pagetransitioneffect', label='Page Transition Effect')
-            if len(par) > 0:
-                par[0].menuNames = trans_menu_names
-                par[0].menuLabels = trans_menu_labels
-                saved_trans = bg_config.get('transitionEffect', 'inherit')
-                if saved_trans and saved_trans in trans_menu_names:
-                    par[0].default = saved_trans
-                    par[0].val = saved_trans
-                else:
-                    par[0].default = 'inherit'
-                    par[0].val = 'inherit'
-                par[0].startSection = True
+            # NOTE: Per-page transition effect overrides are now configured
+            # on the transitions COMP's 'Transition Effects' tab.
 
             # ============================================================= #
             
@@ -1041,10 +1023,7 @@ class WebUIPanelExt:
                 config['streamQuality'] = int(new_value)
                 self._writePageJson(data)
 
-            elif par_name == 'Pagetransitioneffect':
-                config['transitionEffect'] = str(new_value)
-                self._writePageJson(data)
-                # No JS push needed — transition_ext reads this at transition time
+            # NOTE: Pagetransitioneffect removed — now on transitions COMP
 
             elif par_name == 'Refresheffects':
                 self._refreshEffectsList()

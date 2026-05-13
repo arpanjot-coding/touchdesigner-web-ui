@@ -12,13 +12,23 @@ When GoToPage("page_one") is called:
   2. Blend from select_current → select_next
   3. When done: set select_current ← web_page_one, reset blend
 
+TABS:
+  Settings           → transition type, duration, easing, idle timeout, status
+  Page Manager        → per-page "Next Page" routing graph (single-flow)
+  Transition Effects  → global + per-page visual effect overrides
+  Navigation Buttons  → remappable menu buttons (only if menu_ buttons exist)
+
 NAVIGATION ACTIONS (from HTML data-td-action):
-  page:<name>  → go to specific page
-  next         → next page in order
-  back / prev  → previous page
+  page:<name>  → go to specific page (remapped if menu_ button)
+  next         → next page (from Page Manager routing graph)
+  back / prev  → previous page (reverse lookup of routing graph)
   home / start → first page
   reset        → reload current
   pulse        → non-nav (forwarded to panel)
+
+BUTTON ID NAMING CONVENTION:
+  button_*     → single-flow navigation (back/forward via Page Manager)
+  menu_*       → menu navigation (shows in Navigation Buttons tab)
 
 TOUCH INPUT:
   Mouse/keyboard does NOT flow through this COMP.
@@ -28,6 +38,8 @@ TOUCH INPUT:
 """
 
 import time
+import os
+import re
 
 
 class WebUITransitionExt:
@@ -82,6 +94,11 @@ class WebUITransitionExt:
             o = comp.create(outTOP, 'out1')
             o.nodeX = 750; o.nodeY = -150
 
+    def _sanitizePageName(self, page_name):
+        """Sanitizes a page name for use in parameter naming.
+        Strips spaces, dashes, underscores so 'start_page' → 'startpage'."""
+        return page_name.replace(' ', '').replace('-', '').replace('_', '')
+
     # ------------------------------------------------------------------ #
     #  CUSTOM PARAMETERS
     # ------------------------------------------------------------------ #
@@ -95,8 +112,9 @@ class WebUITransitionExt:
                 ia.menuNames  = ['home', 'attract']
                 ia.menuLabels = ['Go to Home Page', 'Play Attract Loop']
                 ia.val = 'attract'
-            # Note: Transitioneffect + Refresheffects are on the Page Manager tab
-            # (created dynamically in _buildPageManagerTab)
+            # Transitioneffect + Refresheffects live on the Transition Effects tab
+            # Per-page routing lives on the Page Manager tab
+            # Both are created dynamically in SetNavMap()
             return
 
         # Also clean up legacy tab names from previous versions
@@ -213,8 +231,14 @@ class WebUITransitionExt:
             self._updateActivePage()
             self._updateStatus(f"Ready. Page: {first}")
 
-            # Build Page Manager tab with per-page controls
+            # Build Page Manager tab (navigation routing)
             self._buildPageManagerTab(page_list)
+
+            # Build Transition Effects tab (effect selection)
+            self._buildTransitionEffectsTab(page_list)
+
+            # Build Navigation Buttons tab (only if multi-button pages exist)
+            self._buildNavigationButtonsTab(page_list)
 
             # Auto-start idle tracking
             self._last_activity = time.time()
@@ -234,8 +258,29 @@ class WebUITransitionExt:
         self._startTransition(page_name)
 
     def NextPage(self):
+        """Navigate to the next page using the Page Manager routing graph.
+        Reads the Pg<name>next dropdown. Falls back to linear order
+        only if the Page Manager params don't exist yet."""
         if not self._page_order or not self._active_page:
             return
+
+        # 1. Try Page Manager routing (Pg<safe>next dropdown)
+        safe = self._sanitizePageName(self._active_page)
+        par_name = f'Pg{safe}next'
+        if hasattr(self.comp.par, par_name):
+            target = str(getattr(self.comp.par, par_name).eval())
+            if target == 'off':
+                # Dead end — no forward navigation from this page
+                print(f"[Transition] NextPage: '{self._active_page}' is set to Off (dead end).")
+                return
+            if target and target != self._active_page and target in self._nav_map:
+                self.GoToPage(target)
+                return
+            elif target and target not in self._nav_map:
+                print(f"[Transition] NextPage: target '{target}' not in nav map.")
+            return  # Page Manager exists but no valid target — stop here
+
+        # 2. Fallback: linear page order (only if Page Manager not built yet)
         try:
             idx = self._page_order.index(self._active_page)
             if idx + 1 < len(self._page_order):
@@ -244,8 +289,23 @@ class WebUITransitionExt:
             pass
 
     def PrevPage(self):
+        """Navigate to the previous page using reverse lookup of the routing graph.
+        Finds which page has the current page as its 'next' destination.
+        Falls back to linear order if no reverse mapping found."""
         if not self._page_order or not self._active_page:
             return
+
+        # 1. Reverse lookup: find which page's Pg<name>next points to us
+        for page_name in self._page_order:
+            safe = self._sanitizePageName(page_name)
+            par_name = f'Pg{safe}next'
+            if hasattr(self.comp.par, par_name):
+                target = str(getattr(self.comp.par, par_name).eval())
+                if target == self._active_page:
+                    self.GoToPage(page_name)
+                    return
+
+        # 2. Fallback: linear page order
         try:
             idx = self._page_order.index(self._active_page)
             if idx - 1 >= 0:
@@ -299,7 +359,11 @@ class WebUITransitionExt:
         if action in self.NAV_ACTIONS:
             print(f'[Transition] Nav: {button_id} → {action} {target_page}')
             if action == 'page' and target_page:
-                self.GoToPage(target_page)
+                # Check for remapped target in Navigation Buttons tab
+                remapped = self._getRemappedTarget(
+                    source_page_id, button_id, target_page
+                )
+                self.GoToPage(remapped)
             elif action == 'next':
                 self.NextPage()
             elif action in ('back', 'prev', 'previous'):
@@ -709,21 +773,213 @@ class WebUITransitionExt:
     # ------------------------------------------------------------------ #
 
     def _buildPageManagerTab(self, page_list):
-        """Dynamically creates a 'Page Manager' custom page with:
-        - Global default transition effect at the top
-        - Per-page sections with active toggle and effect override
+        """Creates the 'Page Manager' tab with per-page Next Page routing.
 
-        Called from SetNavMap() after the page list is established.
-        Destroys and recreates the page each time to reflect current pages.
+        Each page gets a dropdown that defines where the 'next' action goes.
+        Defaults are auto-populated from the linear page order:
+          page[0] → page[1], page[1] → page[2], ..., page[n] → off
+
+        The 'back' action uses reverse lookup of this graph.
         """
-        # Remove old Page Manager tab if it exists
+        # Remove old tab
         for page in list(self.comp.customPages):
             if page.name == 'Page Manager':
                 page.destroy()
 
         pm = self.comp.appendCustomPage('Page Manager')
 
-        # ── Get available transition effect names ──
+        for i, page_name in enumerate(page_list):
+            safe = self._sanitizePageName(page_name)
+
+            # Build menu: 'off' + all OTHER page names (exclude self)
+            menu_names = ['off']
+            menu_labels = ['Off']
+            for other in page_list:
+                if other != page_name:
+                    menu_names.append(other)
+                    menu_labels.append(other)
+
+            # Auto-default: next page in linear order, or 'off' for last
+            default_val = page_list[i + 1] if i + 1 < len(page_list) else 'off'
+
+            # ── Next Page dropdown (starts a new visual section) ──
+            par_next = pm.appendMenu(
+                f'Pg{safe}next', label=f'{page_name}'
+            )
+            if len(par_next) > 0:
+                par_next[0].menuNames = menu_names
+                par_next[0].menuLabels = menu_labels
+                par_next[0].val = default_val
+                par_next[0].default = default_val
+                par_next[0].startSection = True
+
+        print(f"[Transition] Page Manager: {len(page_list)} pages routed.")
+
+    # ------------------------------------------------------------------ #
+    #  NAVIGATION BUTTONS TAB (multi-button pages)
+    # ------------------------------------------------------------------ #
+
+    def _scanPageButtons(self, page_list):
+        """Scans HTML files for menu navigation buttons (data-td-id='menu_*').
+
+        Only buttons whose data-td-id starts with 'menu_' are treated as
+        menu navigation buttons. Regular buttons (button_1, button_2, etc.)
+        are single-flow back/forward and handled by the Page Manager tab.
+
+        Button ID naming convention:
+          menu_*    → Menu navigation (shows in Navigation Buttons tab)
+          button_*  → Single-flow back/forward (uses Page Manager routing)
+
+        Returns:
+            dict: {page_name: [(button_id, html_target_page), ...], ...}
+            Only pages with 1+ menu buttons are included.
+        """
+        result = {}
+        project_path = project.folder
+
+        # Pattern: data-td-id="menu_<id>" ... data-td-action="page:<target>"
+        btn_pattern = re.compile(
+            r'<button[^>]*'
+            r'data-td-id="(menu_[^"]+)"[^>]*'
+            r'data-td-action="page:([^"]+)"',
+            re.IGNORECASE | re.DOTALL
+        )
+        # Reverse attribute order
+        btn_pattern_rev = re.compile(
+            r'<button[^>]*'
+            r'data-td-action="page:([^"]+)"[^>]*'
+            r'data-td-id="(menu_[^"]+)"',
+            re.IGNORECASE | re.DOTALL
+        )
+
+        for page_name in page_list:
+            html_path = os.path.join(
+                project_path, 'pages', page_name, 'index.html'
+            )
+            if not os.path.exists(html_path):
+                continue
+
+            try:
+                with open(html_path, 'r', encoding='utf-8') as f:
+                    html = f.read()
+            except Exception:
+                continue
+
+            buttons = []
+            for m in btn_pattern.finditer(html):
+                btn_id = m.group(1)
+                target = m.group(2)
+                buttons.append((btn_id, target))
+
+            for m in btn_pattern_rev.finditer(html):
+                target = m.group(1)
+                btn_id = m.group(2)
+                if (btn_id, target) not in buttons:
+                    buttons.append((btn_id, target))
+
+            # Include pages with any menu buttons
+            if buttons:
+                result[page_name] = buttons
+
+        return result
+
+    def _buildNavigationButtonsTab(self, page_list):
+        """Creates a 'Navigation Buttons' tab for pages with multiple nav buttons.
+
+        Each button gets a remappable dropdown so the user can change where
+        a button navigates without editing HTML. Only appears if there are
+        pages with 2+ navigation buttons.
+
+        Layout:
+          ══ page_one
+          button_1 (→ start_page)     [start_page ▼]
+          button_2 (→ end_page)       [end_page ▼]
+        """
+        # Remove old tab
+        for page in list(self.comp.customPages):
+            if page.name == 'Navigation Buttons':
+                page.destroy()
+
+        # Scan HTML for multi-button pages
+        multi_button_pages = self._scanPageButtons(page_list)
+
+        if not multi_button_pages:
+            print("[Transition] Navigation Buttons: no multi-button pages found.")
+            return  # Don't create the tab at all
+
+        nb_tab = self.comp.appendCustomPage('Navigation Buttons')
+
+        for page_name, buttons in multi_button_pages.items():
+            safe_page = self._sanitizePageName(page_name)
+
+            for btn_idx, (btn_id, html_target) in enumerate(buttons):
+                safe_btn = btn_id.replace(' ', '').replace('-', '').replace('_', '')
+
+                # Menu: all available pages
+                menu_names = list(page_list)
+                menu_labels = list(page_list)
+
+                par_name = f'Nav{safe_page}{safe_btn}'
+                par_label = f'{btn_id} \u2192 {html_target}'
+
+                par_btn = nb_tab.appendMenu(par_name, label=par_label)
+                if len(par_btn) > 0:
+                    par_btn[0].menuNames = menu_names
+                    par_btn[0].menuLabels = menu_labels
+                    # Default to the HTML-defined target
+                    if html_target in menu_names:
+                        par_btn[0].val = html_target
+                        par_btn[0].default = html_target
+                    else:
+                        par_btn[0].val = menu_names[0] if menu_names else ''
+                    # Start a new section for first button of each page
+                    if btn_idx == 0:
+                        par_btn[0].startSection = True
+
+        count = sum(len(b) for b in multi_button_pages.values())
+        pages = list(multi_button_pages.keys())
+        print(f"[Transition] Navigation Buttons: {count} buttons on {len(pages)} pages: {pages}")
+
+    def _getRemappedTarget(self, source_page, button_id, html_target):
+        """Checks if a button's target has been remapped in the Navigation Buttons tab.
+        Returns the remapped target if found, otherwise the original HTML target."""
+        safe_page = self._sanitizePageName(source_page)
+        safe_btn = button_id.replace(' ', '').replace('-', '').replace('_', '')
+        par_name = f'Nav{safe_page}{safe_btn}'
+
+        if hasattr(self.comp.par, par_name):
+            try:
+                remapped = str(getattr(self.comp.par, par_name).eval())
+                if remapped and remapped in self._nav_map:
+                    if remapped != html_target:
+                        print(f"[Transition] Button remap: {button_id} on {source_page}: "
+                              f"{html_target} \u2192 {remapped}")
+                    return remapped
+            except:
+                pass
+
+        return html_target
+
+    def _buildTransitionEffectsTab(self, page_list):
+        """Creates the 'Transition Effects' tab with global default + per-page overrides.
+
+        Layout:
+          ══ Global Default
+          Default Effect       [None (Built-in) ▼]
+          Refresh Effect List  [Pulse]
+          ══ start_page
+          Effect Override      [Use Global Default ▼]
+          ══ page_one
+          Effect Override      [Use Global Default ▼]
+        """
+        # Remove old tab
+        for page in list(self.comp.customPages):
+            if page.name == 'Transition Effects':
+                page.destroy()
+
+        te_tab = self.comp.appendCustomPage('Transition Effects')
+
+        # ── Get available effect names ──
         container = self.comp.parent().op('transition_effects')
         effect_names = []
         if container and hasattr(container.ext, 'TransitionEffectContainerExt'):
@@ -732,13 +988,13 @@ class WebUITransitionExt:
         # ==============================================================
         #  SECTION: Global Default
         # ==============================================================
-        te = pm.appendMenu('Transitioneffect', label='Default Effect')[0]
+        te = te_tab.appendMenu('Transitioneffect', label='Default Effect')[0]
         te.menuNames = ['none'] + effect_names
         te.menuLabels = ['None (Built-in)'] + effect_names
         te.val = 'none'
         te.default = 'none'
 
-        pm.appendPulse('Refresheffects', label='Refresh Effect List')
+        te_tab.appendPulse('Refresheffects', label='Refresh Effect List')
 
         # Per-page effect override menus
         override_names = ['inherit', 'none'] + effect_names
@@ -747,61 +1003,72 @@ class WebUITransitionExt:
         # ==============================================================
         #  SECTIONS: Per-Page Overrides
         # ==============================================================
-        for i, page_name in enumerate(page_list):
-            safe = page_name.replace(' ', '').replace('-', '').replace('_', '')
+        for page_name in page_list:
+            safe = self._sanitizePageName(page_name)
 
-            # ── Active toggle (starts a new visual section) ──
-            par_active = pm.appendToggle(
-                f'Pg{safe}active', label=f'{page_name}'
-            )
-            if len(par_active) > 0:
-                par_active[0].val = True
-                par_active[0].default = True
-                par_active[0].startSection = True
-
-            # ── Transition effect override ──
-            par_effect = pm.appendMenu(
-                f'Pg{safe}effect', label=f'Effect Override'
+            par_effect = te_tab.appendMenu(
+                f'Pg{safe}effect', label=f'{page_name}'
             )
             if len(par_effect) > 0:
                 par_effect[0].menuNames = override_names
                 par_effect[0].menuLabels = override_labels
                 par_effect[0].val = 'inherit'
                 par_effect[0].default = 'inherit'
+                par_effect[0].startSection = True
 
-        print(f"[Transition] Page Manager: {len(page_list)} pages configured.")
+        # Now that Transitioneffect param exists, refresh the menu
+        self._refreshEffectsList()
+
+        print(f"[Transition] Transition Effects: {len(page_list)} pages configured.")
 
     # ------------------------------------------------------------------ #
     #  TRANSITION EFFECT HELPERS
     # ------------------------------------------------------------------ #
 
     def _refreshEffectsList(self):
-        """Re-scans transition_effects container and updates the menu.
+        """Re-scans transition_effects container and updates the global menu
+        AND all per-page effect override menus.
         Silently skips if Transitioneffect param doesn't exist yet
-        (it's created in _buildPageManagerTab, which runs after Build)."""
+        (it's created in _buildTransitionEffectsTab, which runs after Build)."""
         if not hasattr(self.comp.par, 'Transitioneffect'):
             return  # Not ready yet — will be called again after SetNavMap
 
         container = self.comp.parent().op('transition_effects')
-        names = ['none']
-        labels = ['None (Built-in)']
+        effect_names = []
         if container and hasattr(container.ext, 'TransitionEffectContainerExt'):
             effect_names = container.ext.TransitionEffectContainerExt.GetEffectNames()
-            names += effect_names
-            labels += effect_names
+
+        # Update global menu
+        global_names = ['none'] + effect_names
+        global_labels = ['None (Built-in)'] + effect_names
         try:
-            self.comp.par.Transitioneffect.menuNames = names
-            self.comp.par.Transitioneffect.menuLabels = labels
-            print(f"[Transition] Effects list refreshed: {names}")
+            self.comp.par.Transitioneffect.menuNames = global_names
+            self.comp.par.Transitioneffect.menuLabels = global_labels
         except Exception as e:
-            print(f"[Transition] Could not refresh effects list: {e}")
+            print(f"[Transition] Could not refresh global effects: {e}")
+
+        # Update per-page override menus
+        override_names = ['inherit', 'none'] + effect_names
+        override_labels = ['Use Global Default', 'None (Built-in)'] + effect_names
+        for page_name in self._page_order:
+            safe = self._sanitizePageName(page_name)
+            par_name = f'Pg{safe}effect'
+            if hasattr(self.comp.par, par_name):
+                try:
+                    p = getattr(self.comp.par, par_name)
+                    p.menuNames = override_names
+                    p.menuLabels = override_labels
+                except Exception:
+                    pass
+
+        print(f"[Transition] Effects list refreshed: {global_names}")
 
     def _getSelectedEffect(self):
         """Returns the transition effect name to use.
-        Priority: per-page override (Page Manager) → global setting → 'none'."""
-        # Check per-page override on the OUTGOING page (from Page Manager tab)
+        Priority: per-page override (Transition Effects tab) → global → 'none'."""
+        # Check per-page override on the OUTGOING page
         if self._active_page:
-            safe = self._active_page.replace(' ', '').replace('-', '').replace('_', '')
+            safe = self._sanitizePageName(self._active_page)
             par_name = f'Pg{safe}effect'
             if hasattr(self.comp.par, par_name):
                 try:
@@ -810,7 +1077,7 @@ class WebUITransitionExt:
                         return page_effect
                 except:
                     pass
-        # Fall back to global setting on this COMP
+        # Fall back to global setting
         try:
             return str(self.comp.par.Transitioneffect.eval())
         except:

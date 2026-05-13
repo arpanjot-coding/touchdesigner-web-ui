@@ -57,7 +57,7 @@ WEB Template/
 │   ├── bootstrap_ext.py        # Network builder & layout manager
 │   ├── panel_ext.py            # Page-level auto-parameter bridge
 │   ├── master_ext.py           # Global settings bridge
-│   ├── transition_ext.py       # Ping-pong transition chain manager
+│   ├── transition_ext.py       # Transition engine & navigation router
 │   └── analytics_ext.py        # Session tracking & CSV export
 └── .gitignore                  # Excludes CSV exports, TD temps, layout JSON
 ```
@@ -251,6 +251,123 @@ Translations are stored per-page in `content.json` alongside the default content
 
 ---
 
+## 5.5. Button & Navigation System
+
+Buttons are how users navigate between pages. The system uses `data-td-action` to define what a button does, and `data-td-id` to identify each button. **The ID naming convention determines how the button is managed in TouchDesigner.**
+
+### Button ID Naming Convention
+
+| ID Prefix | Role | Managed By |
+|-----------|------|------------|
+| `button_*` | Single-flow navigation (back/forward) | **Page Manager** tab on transitions COMP |
+| `menu_*` | Menu navigation (multi-destination) | **Navigation Buttons** tab on transitions COMP |
+
+### Navigation Actions (`data-td-action`)
+
+| Action | Behavior | Example |
+|--------|----------|---------|
+| `next` | Go to the next page (defined by Page Manager dropdown) | Single "Continue" button |
+| `back` / `prev` | Go to the previous page (reverse lookup of routing graph) | "Back" button |
+| `page:<name>` | Go directly to a specific page | Menu item, restart button |
+| `home` / `start` | Go to the first page in the order | Logo/home button |
+| `reset` | Reload the current page view | "Try Again" button |
+| `pulse` | Non-navigation event (forwarded to panel extension) | Form submit, toggle |
+
+### Example: Single-Flow Page (one "next" button)
+
+Use `data-td-action="next"` — the destination is controlled from TD's **Page Manager** tab, not hardcoded in HTML.
+
+```html
+<button data-td-id="button_1" data-td-type="buttons" data-td-action="next" 
+        class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+    CONTINUE
+</button>
+```
+
+### Example: Back & Forward Buttons
+
+A page with two navigation buttons. Both are `button_*` (single-flow), one goes back, one goes forward.
+
+```html
+<div class="td-comp td-btn-group" data-td-component="button-group" data-td-id="nav_buttons">
+    <button data-td-id="button_1" data-td-type="buttons" data-td-action="back" 
+            class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+        PREVIOUS
+    </button>
+    <button data-td-id="button_2" data-td-type="buttons" data-td-action="next" 
+            class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+        NEXT
+    </button>
+</div>
+```
+
+> **Note:** Even though this page has two buttons, they are NOT menu buttons. They use `back`/`next` actions which are single-flow and controlled by the Page Manager tab.
+
+### Example: Menu Navigation (multiple destinations)
+
+Use `menu_*` IDs when a page has a navigation menu with multiple destination options. These buttons appear in the **Navigation Buttons** tab in TD, where their targets can be remapped without editing HTML.
+
+```html
+<nav class="td-comp td-navbar" data-td-component="navbar" data-td-id="main_nav">
+    <button data-td-id="menu_about" data-td-type="buttons" data-td-action="page:about_page"
+            class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+        About
+    </button>
+    <button data-td-id="menu_products" data-td-type="buttons" data-td-action="page:products_page"
+            class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+        Products
+    </button>
+    <button data-td-id="menu_contact" data-td-type="buttons" data-td-action="page:contact_page"
+            class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+        Contact
+    </button>
+</nav>
+```
+
+### Example: Non-Navigation Button (pulse)
+
+For buttons that trigger an action but don't navigate (e.g., form submit, toggle).
+
+```html
+<button data-td-id="button_submit" data-td-type="buttons" data-td-action="pulse"
+        class="td-btn" onclick="window.TDUI.buttonPressed(this)">
+    SUBMIT
+</button>
+```
+
+### How the Page Manager Routing Works
+
+The **Page Manager** tab on the transitions COMP defines a navigation graph:
+
+```
+═══ start_page ════════════════
+Next Page    [page_one ▼]         ← "next" goes here
+═══ page_one ══════════════════
+Next Page    [end_page ▼]         ← "next" goes here  
+═══ end_page ══════════════════
+Next Page    [Off ▼]              ← dead end, "next" does nothing
+```
+
+- **`next`** reads the dropdown value and navigates there.
+- **`back`** does a reverse lookup: finds which page has the current page as its "next" destination.
+- **`Off`** means there is no forward navigation from this page.
+- Defaults are auto-populated from the page order (first → second → third → off).
+
+### How the Navigation Buttons Tab Works
+
+The **Navigation Buttons** tab only appears if any page has `menu_*` buttons. Each button gets a dropdown showing all available pages, defaulting to the HTML-defined target:
+
+```
+═══ about_page ════════════════
+menu_about → about_page      [about_page ▼]       ← change target here
+menu_products → products_page [products_page ▼]
+menu_contact → contact_page   [contact_page ▼]
+```
+
+Changing a dropdown re-routes that button without editing HTML.
+
+---
+
 ## 6. TouchDesigner Architecture
 
 ### The Bootstrapper Workflow (Recommended)
@@ -278,17 +395,27 @@ Translations are stored per-page in `content.json` alongside the default content
 │   ├── Extension: analytics_ext.py
 │   └── CSV export → {project}/analytical_data/
 │
-├── transition_0 (Container COMP)        ← Ping-pong Transition Chain
+├── transitions (Container COMP)         ← Navigation & Transition Engine
 │   ├── Extension: transition_ext.py
+│   ├── NO physical input wires — reads pages via Select TOPs
+│   ├── select_current / select_next     ← Dynamic path routing
 │   ├── Idle timeout & auto-reset logic
-│   └── Inputs wired from page Web Render TOPs
+│   └── Custom Par Tabs:
+│       ├── Settings           (transition type, duration, easing, idle)
+│       ├── Page Manager       (per-page Next Page routing graph)
+│       ├── Transition Effects (global + per-page effect overrides)
+│       └── Navigation Buttons (only if menu_ buttons exist in HTML)
+│
+├── transitions_out (Null TOP)           ← Preview of active transition output
+│
+├── transition_effects (Container COMP)  ← Custom transition effect library
 │
 ├── execute1 (Execute DAT)               ← Startup Script
 │
 ├── web_start_page (Container COMP)      ← Panel for start_page
 │   ├── Extension: panel_ext.py
-│   ├── web_start_page (Web Render TOP)
-│   ├── out1 (Out TOP)                   ← Output connector
+│   ├── web_page_path (Web Render TOP)
+│   ├── web_render_out (Null TOP)        ← Output read by transitions via Select TOP
 │   └── Custom Par Pages: Page Content, Element Position, Page Animations
 │
 └── web_page_one (Container COMP)        ← Panel for page_one
@@ -367,6 +494,16 @@ var(--td-accent-primary-20)  /* 20% opacity */
 var(--td-accent-primary-30)  /* 30% opacity */
 var(--td-accent-primary-50)  /* 50% opacity */
 ```
+
+### ⚠️ Button ID Naming Matters
+The `data-td-id` prefix determines how a button is managed in TouchDesigner:
+- **`button_*`** → Single-flow navigation. Uses `next`/`back` actions controlled by the Page Manager routing graph.
+- **`menu_*`** → Menu navigation. Uses `page:<name>` actions and appears in the Navigation Buttons tab for remapping.
+
+Using the wrong prefix won't break navigation, but the button won't appear in the correct management tab. See **Section 5.5** for full details.
+
+### ⚠️ Prefer `next`/`back` Over Hardcoded `page:<name>` for Sequential Flow
+For pages that follow a linear sequence (step 1 → step 2 → step 3), use `data-td-action="next"` and `data-td-action="back"` instead of hardcoding `page:step_two`. This allows the flow to be reconfigured from TouchDesigner's Page Manager without editing HTML.
 
 ### Testing Locally
 - **In TouchDesigner**: Works natively via the CEF renderer.
