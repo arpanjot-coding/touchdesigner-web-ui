@@ -14,8 +14,10 @@ This extension auto-creates parameter pages for ALL global settings:
   - Typography     → Font name strings, font size sliders
   - Cursor         → Toggle, color picker, size slider
   - Scrollbar      → Toggle, color picker, width slider
-  - Transition     → Type menu, duration slider, easing menu
   - Background     → Type menu, gradient colors, speed, etc.
+  - Attract Loop   → Enable, type, video source, CTA, delay
+  - Media          → Master volume, mute, auto-play
+  - Language       → Active language, show switcher toggle
 
 Every change is:
   1. Written to core/master.json immediately
@@ -282,7 +284,8 @@ class WebUIMasterExt:
             # ---- Clear old auto-generated pages ---- #
             auto_pages = ['Themecolors', 'Theme Colors', 'Typography',
                           'Theme Typography', 'Cursor', 'Scrollbar',
-                          'Transition', 'Background']
+                          'Transition', 'Background',
+                          'Attract Loop', 'Media', 'Language']
             for page_name in auto_pages:
                 try:
                     for p in self.ownerComp.customPages:
@@ -325,7 +328,7 @@ class WebUIMasterExt:
             # =================== TYPOGRAPHY ============================ #
             typo = data.get('theme', {}).get('typography', {})
             if typo:
-                page = self.ownerComp.appendCustomPage('Theme Typography')
+                page = self.ownerComp.appendCustomPage('Typography')
                 for key, value in typo.items():
                     san_name = self._sanitizeParName('Typo', key)
                     self._par_to_json[san_name] = ('typography', key)
@@ -353,19 +356,19 @@ class WebUIMasterExt:
             if cursor:
                 page = self.ownerComp.appendCustomPage('Cursor')
                 
-                par = page.appendToggle('Cursorenabled', label='Show Cursor')
+                par = page.appendToggle('Cursorenabled', label='Enabled')
                 if len(par) > 0:
                     par[0].default = int(cursor.get('enabled', True))
                     par[0].val = int(cursor.get('enabled', True))
                 
                 r, g, b = self._hexToRgb(cursor.get('color', '#00A19B'))
-                par = page.appendRGB('Cursorcolor', label='Cursor Color')
+                par = page.appendRGB('Cursorcolor', label='Color')
                 if len(par) >= 3:
                     for i, v in enumerate([r, g, b]):
                         par[i].default = v
                         par[i].val = v
                 
-                par = page.appendStr('Cursorsize', label='Cursor Size')
+                par = page.appendStr('Cursorsize', label='Size')
                 if len(par) > 0:
                     par[0].default = cursor.get('size', '20px')
                     par[0].val = cursor.get('size', '20px')
@@ -375,55 +378,32 @@ class WebUIMasterExt:
             if scrollbar:
                 page = self.ownerComp.appendCustomPage('Scrollbar')
                 
-                par = page.appendToggle('Scrollbarenabled', label='Show Scrollbar')
+                par = page.appendToggle('Scrollbarenabled', label='Enabled')
                 if len(par) > 0:
                     par[0].default = int(scrollbar.get('enabled', False))
                     par[0].val = int(scrollbar.get('enabled', False))
                 
                 r, g, b = self._hexToRgb(scrollbar.get('color', '#00A19B'))
-                par = page.appendRGB('Scrollbarcolor', label='Scrollbar Color')
+                par = page.appendRGB('Scrollbarcolor', label='Color')
                 if len(par) >= 3:
                     for i, v in enumerate([r, g, b]):
                         par[i].default = v
                         par[i].val = v
                 
-                par = page.appendStr('Scrollbarwidth', label='Scrollbar Width')
+                par = page.appendStr('Scrollbarwidth', label='Width')
                 if len(par) > 0:
                     par[0].default = scrollbar.get('width', '8px')
                     par[0].val = scrollbar.get('width', '8px')
 
-            # ==================== TRANSITION =========================== #
-            transition = data.get('transition', {})
-            if transition:
-                page = self.ownerComp.appendCustomPage('Transition')
-                
-                par = page.appendMenu('Transitiontype', label='Transition Type')
-                if len(par) > 0:
-                    par[0].menuNames = self.TRANSITION_TYPES
-                    par[0].menuLabels = [t.replace('-', ' ').title() for t in self.TRANSITION_TYPES]
-                    current = transition.get('type', 'fade')
-                    par[0].default = current
-                    par[0].val = current
-                
-                par = page.appendStr('Transitionduration', label='Duration')
-                if len(par) > 0:
-                    par[0].default = transition.get('duration', '0.4s')
-                    par[0].val = transition.get('duration', '0.4s')
-                
-                par = page.appendMenu('Transitioneasing', label='Easing')
-                if len(par) > 0:
-                    par[0].menuNames = self.EASING_TYPES
-                    par[0].menuLabels = [e.title() if not e.startswith('cubic') else 'Custom Bezier' for e in self.EASING_TYPES]
-                    current = transition.get('easing', 'ease-in-out')
-                    par[0].default = current
-                    par[0].val = current
+            # NOTE: Transition settings are managed by the transition_0
+            # COMP's own Settings tab — not duplicated here.
 
             # ==================== BACKGROUND =========================== #
             background = data.get('background', {})
             if background:
                 page = self.ownerComp.appendCustomPage('Background')
                 
-                par = page.appendMenu('Bgtype', label='Background Type')
+                par = page.appendMenu('Bgtype', label='Type')
                 if len(par) > 0:
                     par[0].menuNames = self.BACKGROUND_TYPES
                     par[0].menuLabels = [t.replace('-', ' ').title() for t in self.BACKGROUND_TYPES]
@@ -433,9 +413,8 @@ class WebUIMasterExt:
                 
                 config = background.get('config', {})
                 
-                # Gradient colors (3 individual color pickers)
+                # ── Section: Gradient ──
                 gradient_colors = config.get('colors', ['#050505', '#0a1628', '#050505'])
-                # Pad or trim to exactly 3
                 while len(gradient_colors) < 3:
                     gradient_colors.append('#050505')
 
@@ -448,42 +427,43 @@ class WebUIMasterExt:
                         for i, v in enumerate([r, g, b]):
                             par[i].default = v
                             par[i].val = v
+                        if ci == 0:
+                            par[0].startSection = True
                 
-                # Angle
-                par = page.appendFloat('Bgangle', label='Gradient Angle')
+                par = page.appendFloat('Bgangle', label='Angle')
                 if len(par) > 0:
                     par[0].default = float(config.get('angle', 135))
                     par[0].val = float(config.get('angle', 135))
                     par[0].min = 0
                     par[0].max = 360
                 
-                # Speed
                 par = page.appendStr('Bgspeed', label='Animation Speed')
                 if len(par) > 0:
                     par[0].default = config.get('speed', '15s')
                     par[0].val = config.get('speed', '15s')
                 
-                # Image/Video source path
-                par = page.appendStr('Bgsrc', label='Image/Video Source')
+                # ── Section: Media ──
+                par = page.appendStr('Bgsrc', label='Image / Video Source')
                 if len(par) > 0:
                     par[0].default = config.get('src', '')
                     par[0].val = config.get('src', '')
+                    par[0].startSection = True
                 
-                # Opacity
-                par = page.appendFloat('Bgopacity', label='Media Opacity')
+                par = page.appendFloat('Bgopacity', label='Opacity')
                 if len(par) > 0:
                     par[0].default = float(config.get('opacity', 1.0))
                     par[0].val = float(config.get('opacity', 1.0))
                     par[0].min = 0.0
                     par[0].max = 1.0
                 
-                # Particle count
+                # ── Section: Particles ──
                 par = page.appendInt('Bgparticlecount', label='Particle Count')
                 if len(par) > 0:
                     par[0].default = int(config.get('count', 50))
                     par[0].val = int(config.get('count', 50))
                     par[0].min = 1
                     par[0].max = 200
+                    par[0].startSection = True
 
             # =================== ATTRACT LOOP ========================== #
             attract = data.get('attractLoop', {})
@@ -504,15 +484,12 @@ class WebUIMasterExt:
                     par[0].default = current
                     par[0].val = current
 
-                par = page.appendStr('Attractsrc', label='Video Source')
-                if len(par) > 0:
-                    par[0].default = attract.get('src', '')
-                    par[0].val = attract.get('src', '')
-
+                # ── Section: Content ──
                 par = page.appendStr('Attractcta', label='CTA Text')
                 if len(par) > 0:
                     par[0].default = attract.get('ctaText', 'Touch to Begin')
                     par[0].val = attract.get('ctaText', 'Touch to Begin')
+                    par[0].startSection = True
 
                 par = page.appendInt('Attractdelay', label='Delay (sec)')
                 if len(par) > 0:
@@ -520,6 +497,13 @@ class WebUIMasterExt:
                     par[0].val = int(attract.get('delay', 3))
                     par[0].min = 0
                     par[0].max = 30
+
+                # ── Section: Video ──
+                par = page.appendStr('Attractsrc', label='Video Source')
+                if len(par) > 0:
+                    par[0].default = attract.get('src', '')
+                    par[0].val = attract.get('src', '')
+                    par[0].startSection = True
 
                 par = page.appendToggle('Attractmuted', label='Mute Video')
                 if len(par) > 0:
@@ -531,6 +515,7 @@ class WebUIMasterExt:
             if media or True:
                 page = self.ownerComp.appendCustomPage('Media')
 
+                # ── Section: Audio ──
                 par = page.appendFloat('Mediavolume', label='Master Volume')
                 if len(par) > 0:
                     par[0].default = float(media.get('volume', 1.0))
@@ -543,10 +528,12 @@ class WebUIMasterExt:
                     par[0].default = int(media.get('muted', False))
                     par[0].val = int(media.get('muted', False))
 
+                # ── Section: Playback ──
                 par = page.appendToggle('Mediaautoplay', label='Auto-Play Videos')
                 if len(par) > 0:
                     par[0].default = int(media.get('autoplay', False))
                     par[0].val = int(media.get('autoplay', False))
+                    par[0].startSection = True
 
             # ==================== LANGUAGE ============================= #
             language = data.get('language', {})
@@ -762,20 +749,6 @@ class WebUIMasterExt:
             self._writeMasterJson(data)
             master_payload = json.dumps(data)
             self._execJSAll(f"window.TDUI.applyGlobalSettings({master_payload})")
-
-        # ----- TRANSITION ----- #
-        elif page_name == 'transition':
-            transition = data.setdefault('transition', {})
-            if par_name == 'Transitiontype':
-                transition['type'] = str(new_value)
-            elif par_name == 'Transitionduration':
-                transition['duration'] = str(new_value)
-            elif par_name == 'Transitioneasing':
-                transition['easing'] = str(new_value)
-            
-            self._writeMasterJson(data)
-            trans_payload = json.dumps(transition)
-            self._execJSAll(f"window.TDTransitions.init({trans_payload})")
 
         # ----- BACKGROUND ----- #
         elif page_name == 'background':

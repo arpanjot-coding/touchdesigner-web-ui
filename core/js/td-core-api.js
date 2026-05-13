@@ -73,6 +73,10 @@ window.TDUI = {
             this._ws.send(prefixed);
         } else {
             this._wsQueue.push(prefixed);
+            // Cap queue to prevent unbounded growth if TD is down
+            if (this._wsQueue.length > 50) {
+                this._wsQueue.shift();
+            }
         }
     },
     /**

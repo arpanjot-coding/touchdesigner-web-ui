@@ -494,6 +494,7 @@ class WebUIPanelExt:
                     par_x[0].max = 2000
                     par_x[0].clampMin = False
                     par_x[0].clampMax = False
+                    par_x[0].startSection = True
                     
                 par_y = pos_page.appendFloat(
                     'Elementposy',

@@ -79,70 +79,80 @@ class WebUITransitionExt:
         #   inputConnectors[0] = in_current     (top)    ← current page
         #   inputConnectors[1] = in_next        (middle) ← next page
         #   inputConnectors[2] = in_usercustom  (bottom) ← empty (user custom)
-        for name, y in [('in_current', 200), ('in_next', 0), ('in_usercustom', -200)]:
+        for name, y in [('in_current', 0), ('in_next', -150), ('in_usercustom', -300)]:
             t = comp.create(inTOP, name)
-            t.nodeX = -550; t.nodeY = y
+            t.nodeX = 0; t.nodeY = y
 
         # Out TOP
         if not comp.op('out1'):
             o = comp.create(outTOP, 'out1')
-            o.nodeX = 800; o.nodeY = 0
+            o.nodeX = 750; o.nodeY = -150
 
     # ------------------------------------------------------------------ #
     #  CUSTOM PARAMETERS
     # ------------------------------------------------------------------ #
 
     def _ensureCustomPars(self):
-        if any(p.name == 'Setup' for p in self.comp.customPages):
+        if any(p.name == 'Settings' for p in self.comp.customPages):
             return
 
-        setup = self.comp.appendCustomPage('Setup')
+        # Also clean up legacy tab names from previous versions
+        for page in list(self.comp.customPages):
+            if page.name in ('Setup', 'Debug', 'Operations'):
+                page.destroy()
 
-        tt = setup.appendMenu('Transitiontype', label='Transition Type')[0]
+        s = self.comp.appendCustomPage('Settings')
+
+        # ── Section: Transition ──
+        tt = s.appendMenu('Transitiontype', label='Transition Type')[0]
         tt.menuNames  = ['fade', 'slideleft', 'slideright', 'custom']
         tt.menuLabels = ['Fade', 'Slide Left', 'Slide Right', 'Custom']
         tt.val = 'fade'
 
-        dur = setup.appendFloat('Duration', label='Duration')[0]
+        dur = s.appendFloat('Duration', label='Duration (sec)')[0]
         dur.val = 0.4; dur.min = 0.05; dur.max = 5.0; dur.default = 0.4
 
-        ea = setup.appendMenu('Easing', label='Easing')[0]
+        ea = s.appendMenu('Easing', label='Easing')[0]
         ea.menuNames  = ['linear', 'easein', 'easeout', 'easeinout']
         ea.menuLabels = ['Linear', 'Ease-In', 'Ease-Out', 'Ease-In-Out']
         ea.val = 'linear'
 
-        setup.appendPulse('Build', label='Rebuild Network')
-
-        ap = setup.appendStr('Activepage', label='Active Page')[0]
-        ap.readOnly = True; ap.val = ''
-
-        st = setup.appendStr('Status', label='Status')[0]
-        st.readOnly = True; st.val = 'Initializing...'
-
-        dbg = self.comp.appendCustomPage('Debug')
-        dbg.appendStr('Forcepage', label='Force To Page')[0].val = ''
-        dbg.appendPulse('Forceswitch', label='Force Switch')
-
-        # ── Operations page ──
-        ops = self.comp.appendCustomPage('Operations')
-
-        idle = ops.appendFloat('Idletimeout', label='Idle Timeout (sec)')[0]
+        # ── Section: Idle Timeout ──
+        idle = s.appendFloat('Idletimeout', label='Idle Timeout (sec)')[0]
         idle.val = 60; idle.min = 0; idle.max = 600; idle.default = 60
+        idle.startSection = True
 
-        warn = ops.appendFloat('Idlewarning', label='Warning Duration (sec)')[0]
+        warn = s.appendFloat('Idlewarning', label='Warning Duration (sec)')[0]
         warn.val = 10; warn.min = 0; warn.max = 60; warn.default = 10
 
-        wt = ops.appendStr('Idlewarningtext', label='Warning Message')[0]
+        wt = s.appendStr('Idlewarningtext', label='Warning Message')[0]
         wt.val = 'Touch the screen to continue...'
 
-        ops.appendPulse('Resetidle', label='Reset Idle Timer')
+        ri = s.appendPulse('Resetidle', label='Reset Idle Timer')
+
+        # ── Section: Actions ──
+        build = s.appendPulse('Build', label='Build')[0]
+        build.startSection = True
+
+        fp = s.appendStr('Forcepage', label='Force To Page')[0]
+        fp.val = ''
+
+        s.appendPulse('Forceswitch', label='Force Switch')
+
+        # ── Section: Status (read-only) ──
+        ap = s.appendStr('Activepage', label='Active Page')[0]
+        ap.readOnly = True; ap.val = ''
+        ap.startSection = True
+
+        st = s.appendStr('Status', label='Status')[0]
+        st.readOnly = True; st.val = 'Initializing...'
 
     def _SetupParExec(self):
         par_exec = self.comp.op('par_exec')
         if not par_exec:
             try:
                 par_exec = self.comp.create(parameterexecuteDAT, 'par_exec')
-                par_exec.nodeX = 400; par_exec.nodeY = 300
+                par_exec.nodeX = 200; par_exec.nodeY = 150
             except Exception as e:
                 print(f"[Transition] par_exec error: {e}"); return
 
@@ -160,10 +170,6 @@ class WebUITransitionExt:
         except: pass
         try: par_exec.par.pulse = True
         except AttributeError: pass
-
-    def onPulse(self, par):
-        if par.name == 'Build':       self.Build()
-        elif par.name == 'Forceswitch': self.ForcePage()
 
     # ------------------------------------------------------------------ #
     #  PUBLIC API
@@ -283,6 +289,13 @@ class WebUITransitionExt:
             b_dat.appendRow(['button_id', 'action', 'target_page', 'source'])
             b_dat.appendRow([button_id, action, target_page, source_page_id])
 
+        # Track ALL button presses in analytics (unconditionally)
+        analytics = self._getAnalytics()
+        if analytics:
+            analytics.TrackButtonPress(
+                source_page_id, button_id, action
+            )
+
         # ── Navigation → handle ──
         if action in self.NAV_ACTIONS:
             print(f'[Transition] Nav: {button_id} → {action} {target_page}')
@@ -298,15 +311,8 @@ class WebUITransitionExt:
             elif action == 'reset':
                 self._wirePanel(0, self._active_page)
                 self._applyBlend(0.0)
-
-        # Track button press in analytics
-        analytics = self._getAnalytics()
-        if analytics:
-            analytics.TrackButtonPress(
-                source_page_id, button_id, action
-            )
-        # ── Non-nav → forward to panel ──
         else:
+            # ── Non-nav (pulse) → forward to source panel ──
             panel = self.comp.parent().op(f'web_{source_page_id}')
             if panel and hasattr(panel.ext, 'WebUIPanelExt'):
                 panel.ext.WebUIPanelExt.OnCefQuery(payload)
@@ -489,32 +495,45 @@ class WebUITransitionExt:
 
     def _buildBlendNetwork(self):
         comp = self.comp
+
+        # ── Ensure In TOPs exist (baseCOMP doesn't auto-create these) ──
         in_cur = comp.op('in_current')
+        if not in_cur:
+            in_cur = comp.create(inTOP, 'in_current')
+        in_cur.nodeX = 0; in_cur.nodeY = 0
+
         in_nxt = comp.op('in_next')
+        if not in_nxt:
+            in_nxt = comp.create(inTOP, 'in_next')
+        in_nxt.nodeX = 0; in_nxt.nodeY = -150
+
         in_cus = comp.op('in_usercustom')
+        if not in_cus:
+            in_cus = comp.create(inTOP, 'in_usercustom')
+        in_cus.nodeX = 0; in_cus.nodeY = -300
 
         # ── Timer ──
         timer = comp.op('timer1') or comp.create(timerCHOP, 'timer1')
-        timer.nodeX = -350; timer.nodeY = -450
+        timer.nodeX = 0; timer.nodeY = 450
         timer.par.outfraction = True; timer.par.outdone = True
 
         # ── CHOP Execute ──
         chop_exec = comp.op('chop_exec1')
         if not chop_exec:
             chop_exec = comp.create(chopexecuteDAT, 'chop_exec1')
-            chop_exec.nodeX = -100; chop_exec.nodeY = -450
-            chop_exec.par.chops = timer.path
-            chop_exec.par.valuechange = True
-            chop_exec.text = (
-                "def onValueChange(channel, sampleIndex, val, prev):\n"
-                "    ext = parent().ext\n"
-                "    if hasattr(ext, 'WebUITransitionExt'):\n"
-                "        ext.WebUITransitionExt.OnTimer(channel, sampleIndex, val, prev)\n"
-            )
+        chop_exec.nodeX = 200; chop_exec.nodeY = 450
+        chop_exec.par.chops = timer.path
+        chop_exec.par.valuechange = True
+        chop_exec.text = (
+            "def onValueChange(channel, sampleIndex, val, prev):\n"
+            "    ext = parent().ext\n"
+            "    if hasattr(ext, 'WebUITransitionExt'):\n"
+            "        ext.WebUITransitionExt.OnTimer(channel, sampleIndex, val, prev)\n"
+        )
 
         # ── Cross TOP (fade): in_current × in_next ──
         cross = comp.op('cross1') or comp.create(crossTOP, 'cross1')
-        cross.nodeX = 100; cross.nodeY = 200; cross.par.cross = 0.0
+        cross.nodeX = 200; cross.nodeY = -50; cross.par.cross = 0.0
         try: cross.inputConnectors[0].connect(in_cur)
         except: pass
         try: cross.inputConnectors[1].connect(in_nxt)
@@ -523,7 +542,7 @@ class WebUITransitionExt:
 
         # ── Transform A (current) for slide ──
         ta = comp.op('transform_a') or comp.create(transformTOP, 'transform_a')
-        ta.nodeX = 100; ta.nodeY = 0; ta.par.tx = 0
+        ta.nodeX = 200; ta.nodeY = -150; ta.par.tx = 0
         try: ta.par.extend = 'black'
         except: pass
         try: ta.inputConnectors[0].connect(in_cur)
@@ -532,7 +551,7 @@ class WebUITransitionExt:
 
         # ── Transform B (next) for slide ──
         tb = comp.op('transform_b') or comp.create(transformTOP, 'transform_b')
-        tb.nodeX = 100; tb.nodeY = -150; tb.par.tx = 0
+        tb.nodeX = 200; tb.nodeY = -300; tb.par.tx = 0
         try: tb.par.extend = 'black'
         except: pass
         try: tb.inputConnectors[0].connect(in_nxt)
@@ -541,7 +560,7 @@ class WebUITransitionExt:
 
         # ── Composite (slide merge) ──
         cs = comp.op('comp_slide') or comp.create(compositeTOP, 'comp_slide')
-        cs.nodeX = 350; cs.nodeY = -75
+        cs.nodeX = 400; cs.nodeY = -225
         try: cs.par.operand = 'over'
         except: pass
         try: cs.inputConnectors[0].connect(tb)
@@ -552,7 +571,7 @@ class WebUITransitionExt:
 
         # ── Switch Effect: 0=Fade, 1=Slide, 2=Custom ──
         se = comp.op('switch_effect') or comp.create(switchTOP, 'switch_effect')
-        se.nodeX = 600; se.nodeY = 100; se.par.index = 0
+        se.nodeX = 600; se.nodeY = -150; se.par.index = 0
         try: se.inputConnectors[0].connect(cross)
         except: pass
         try: se.inputConnectors[1].connect(cs)
@@ -564,26 +583,39 @@ class WebUITransitionExt:
         try: se.par.filtertype = 'nearest'
         except: pass
 
-        # ── Wire to Out TOP ──
+        # ── Wire to Out TOP (baseCOMP doesn't auto-create out1) ──
         out1 = comp.op('out1')
-        if out1:
-            try: out1.inputConnectors[0].connect(se)
-            except: pass
-            self._setUseInputRes(out1)  # AFTER input connected
+        if not out1:
+            out1 = comp.create(outTOP, 'out1')
+        out1.nodeX = 750; out1.nodeY = -150
+        try: out1.inputConnectors[0].connect(se)
+        except: pass
+        self._setUseInputRes(out1)  # AFTER input connected
         try: comp.par.top = './out1'
         except: pass
 
         # ── Nav Map Table ──
-        if not comp.op('nav_map'):
+        nd = comp.op('nav_map')
+        if not nd:
             nd = comp.create(tableDAT, 'nav_map')
-            nd.nodeX = -350; nd.nodeY = -650
             nd.text = "page_name\tpanel_name\tpage_index"
+        nd.nodeX = 0; nd.nodeY = 300
 
         # ── Last Button Press Table ──
-        if not comp.op('last_button_press'):
+        lb = comp.op('last_button_press')
+        if not lb:
             lb = comp.create(tableDAT, 'last_button_press')
-            lb.nodeX = -100; lb.nodeY = -650
             lb.text = "button_id\taction\ttarget_page\tsource\nnone\tnone\tnone\tnone"
+        lb.nodeX = 200; lb.nodeY = 300
+
+        # ── Align Script DATs ──
+        ext_dat = comp.op('transition_ext')
+        if ext_dat:
+            ext_dat.nodeX = 0; ext_dat.nodeY = 150
+            
+        par_exec = comp.op('par_exec')
+        if par_exec:
+            par_exec.nodeX = 200; par_exec.nodeY = 150
 
         print("[Transition] Network: in_current/in_next/in_usercustom → switch_effect → out1")
 
@@ -592,16 +624,15 @@ class WebUITransitionExt:
     # ------------------------------------------------------------------ #
 
     def _claimBackgroundTop(self):
-        """Sets the parent container's Background TOP to this transition's
-        internal out1 TOP.  Uses the path './<comp_name>/out1' so par.top
-        always references an actual TOP operator, not a Container COMP.
+        """Sets the parent container's Background TOP to './transition_0_out'
+        which is a Null TOP wired to this transition's output.
 
         Called from _startTransition() and ForcePage() only — NOT from
         SetNavMap() to avoid a race condition where every transition
         tries to claim on startup and the last one wins."""
         try:
             parent = self.comp.parent()
-            target = f'./{self.comp.name}/out1'
+            target = './transition_0_out'
             current = ''
             try:
                 current = parent.par.top.eval()
@@ -692,7 +723,7 @@ class WebUITransitionExt:
             delayRef=self.comp)
 
     def _onIdleReset(self):
-        """Navigate to start page and end the analytics session."""
+        """Navigate to start page, end analytics session, and trigger attract loop."""
         print("[Transition] Idle timeout — resetting to home page.")
 
         # End analytics session (records drop-off page)
@@ -716,6 +747,11 @@ class WebUITransitionExt:
         # Reset all interactive states on all panels
         self._resetAllPanels()
 
+        # Trigger attract loop on the home page (after a short delay
+        # to let the page transition finish)
+        run("args[0]._triggerAttractLoop()", self, delayFrames=20,
+            delayRef=self.comp)
+
     def _resetAllPanels(self):
         """Sends JS to all web panels to reset forms, scroll, tabs, etc."""
         reset_js = """
@@ -730,9 +766,11 @@ class WebUITransitionExt:
                 });
                 // Scroll to top
                 window.scrollTo(0, 0);
-                // Close all accordions
+                // Close all accordions — also clear inline max-height
                 document.querySelectorAll('.td-accordion-item.active').forEach(function(el) {
                     el.classList.remove('active');
+                    var content = el.querySelector('.td-accordion-content');
+                    if (content) content.style.maxHeight = '0px';
                 });
                 // Reset tabs to first
                 document.querySelectorAll('.td-tab-content').forEach(function(el, i) {
@@ -741,18 +779,20 @@ class WebUITransitionExt:
                 document.querySelectorAll('.td-tab-btn').forEach(function(el, i) {
                     el.classList.toggle('active', i === 0);
                 });
+                // Pause all video players
+                document.querySelectorAll('.td-video-player video').forEach(function(v) {
+                    v.pause(); v.currentTime = 0;
+                });
             })();
         """
         parent_comp = self.comp.parent()
         for page_name in self._page_order:
-            panel = parent_comp.op(f'web_{page_name}')
-            if panel:
-                wt = panel.op('webrender1') or panel.op('web_page_path')
-                if wt:
-                    try:
-                        wt.executeJavaScript(reset_js)
-                    except Exception as e:
-                        print(f"[Transition] Reset panel {page_name} error: {e}")
+            wt = self._getPanelWebTop(page_name)
+            if wt:
+                try:
+                    wt.executeJavaScript(reset_js)
+                except Exception as e:
+                    print(f"[Transition] Reset panel {page_name} error: {e}")
 
     # ------------------------------------------------------------------ #
     #  IDLE WARNING OVERLAY
@@ -871,14 +911,34 @@ class WebUITransitionExt:
         """Executes JavaScript on the currently active web render TOP."""
         if not self._active_page:
             return
-        panel = self.comp.parent().op(f'web_{self._active_page}')
-        if panel:
-            wt = panel.op('webrender1') or panel.op('web_page_path')
-            if wt:
-                try:
-                    wt.executeJavaScript(js_code)
-                except Exception as e:
-                    print(f"[Transition] JS exec error: {e}")
+        wt = self._getPanelWebTop(self._active_page)
+        if wt:
+            try:
+                wt.executeJavaScript(js_code)
+            except Exception as e:
+                print(f"[Transition] JS exec error: {e}"
+                      )
+
+    def _getPanelWebTop(self, page_name):
+        """Returns the Web Render TOP for a given page name, using the
+        panel's Webrendertop parameter for consistency."""
+        panel = self.comp.parent().op(f'web_{page_name}')
+        if not panel:
+            return None
+        wt_name = 'web_page_path'
+        if hasattr(panel.par, 'Webrendertop'):
+            wt_name = panel.par.Webrendertop.eval() or 'web_page_path'
+        return panel.op(wt_name)
+
+    def _triggerAttractLoop(self):
+        """Triggers the attract loop on the active home page."""
+        wt = self._getPanelWebTop(self._active_page) if self._active_page else None
+        if wt:
+            try:
+                wt.executeJavaScript('if(window.TDAttractLoop) window.TDAttractLoop.start();')
+                print("[Transition] Attract loop triggered on home page.")
+            except Exception as e:
+                print(f"[Transition] Attract loop trigger error: {e}")
 
     # ------------------------------------------------------------------ #
     #  ANALYTICS HELPER

@@ -6,24 +6,31 @@ Setting up your TouchDesigner network for the WebUI template is now completely a
 
 ### Step 1: Create the Bootstrapper
 1. Open your TouchDesigner project.
-2. In the root of your network, create a new **Container COMP**.
-3. Name it **`WebUI_Bootstrap`**.
+2. In the root of your network, create a new **Base COMP**.
+3. Name it **`webUI_Bootstrap`**.
 
 ### Step 2: Attach the Script
-1. Go **inside** your new `WebUI_Bootstrap` component.
+1. Go **inside** your new `webUI_Bootstrap` component.
 2. Create a new **Text DAT** and name it `bootstrap_ext`.
 3. Paste the code from `td_python/bootstrap_ext.py` into this Text DAT.
-4. Go back up, select your `WebUI_Bootstrap` component, and go to the **Customize** parameter page.
+4. Go back up, select your `webUI_Bootstrap` component, and go to the **Customize** parameter page.
 5. Under **Extensions**, set the following:
    - **Ext 1 Object**: `me.op('bootstrap_ext').module.WebUIBootstrapExt(me)`
    - **Ext 1 Name**: `WebUIBootstrapExt`
    - **Promote Ext 1**: `On`
-6. Re-init extensions or pulse the re-init button.
+6. Click **Re-init extensions** (or pulse the re-init button).
 
 ### Step 3: Build!
-The Bootstrapper auto-creates its own `Projectpath`, `Build`, `Rebuild`, and `SaveLayout` parameters — you don't need to add them manually.
+When you Re-Init the extensions, the Bootstrapper will automatically create a **Settings** tab with the following custom parameters:
 
-1. Set the **`Projectpath`** parameter to the absolute path of your WEB Template folder (e.g., `C:/Users/sarpa/Desktop/WEB Template`). Use forward slashes!
+- **Project Path (String):** The absolute path to your WEB Template folder (e.g., `C:/Users/sarpa/Desktop/WEB Template`). Use forward slashes!
+- **Build (Pulse):** Generates the entire TouchDesigner network based on your scanned pages.
+- **Rebuild (Pulse):** Safely destroys the existing network and builds it fresh from scratch.
+- **Scan Pages (Pulse):** Scans the `/pages/` directory on your drive and updates the Page Manager without building the network.
+- **Save Layout (Pulse):** Saves the current position of nodes in your network so they are restored perfectly upon Rebuild.
+- **Status (String):** A read-only field that displays what the bootstrapper is currently doing (e.g., "Ready", "Processing", "Success", "Error").
+
+1. Set the **`Project Path`** parameter.
 2. Click the **`Build`** pulse button.
 
 ---
