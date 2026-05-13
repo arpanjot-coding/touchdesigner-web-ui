@@ -322,6 +322,10 @@ window.TDUI = {
         // Toggle the cursor if the module exists
         if (masterData.cursor && window.TDCursor) {
             window.TDCursor.toggle(masterData.cursor.enabled);
+            // Pass idle timeout
+            if (masterData.cursor.idleTimeout !== undefined) {
+                window.TDCursor.idleTimeout = parseFloat(masterData.cursor.idleTimeout);
+            }
             // Dynamically inject cursor styling overrides if they exist
             if (masterData.cursor.color) {
                 document.documentElement.style.setProperty('--td-cursor-color', masterData.cursor.color);

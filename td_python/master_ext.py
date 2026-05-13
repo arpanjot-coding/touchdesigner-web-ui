@@ -296,7 +296,7 @@ class WebUIMasterExt:
             auto_pages = ['Themecolors', 'Theme Colors', 'Typography',
                           'Theme Typography', 'Cursor', 'Scrollbar',
                           'Transition', 'Background',
-                          'Attract Loop', 'Media', 'Language']
+                          'Attract Loop', 'Media', 'Language', 'Haptic']
             for page_name in auto_pages:
                 try:
                     for p in self.ownerComp.customPages:
@@ -362,12 +362,13 @@ class WebUIMasterExt:
                             par[0].default = str(value)
                             par[0].val = str(value)
 
-            # ===================== CURSOR ============================== #
+            # ===================== CURSOR & HAPTIC ===================== #
             cursor = data.get('cursor', {})
-            if cursor:
+            haptic = data.get('haptic', {})
+            if cursor or haptic:
                 page = self.ownerComp.appendCustomPage('Cursor')
                 
-                par = page.appendToggle('Cursorenabled', label='Enabled')
+                par = page.appendToggle('Cursorenabled', label='Enable Cursor')
                 if len(par) > 0:
                     par[0].default = int(cursor.get('enabled', True))
                     par[0].val = int(cursor.get('enabled', True))
@@ -378,18 +379,34 @@ class WebUIMasterExt:
                     for i, v in enumerate([r, g, b]):
                         par[i].default = v
                         par[i].val = v
+                    par[0].startSection = True
                 
                 par = page.appendStr('Cursorsize', label='Size')
                 if len(par) > 0:
                     par[0].default = cursor.get('size', '20px')
                     par[0].val = cursor.get('size', '20px')
 
+                par = page.appendFloat('Cursoridletimeout', label='Idle Timeout (s)')
+                if len(par) > 0:
+                    par[0].default = float(cursor.get('idleTimeout', 3.0))
+                    par[0].val = float(cursor.get('idleTimeout', 3.0))
+                    par[0].min = 0.0
+                    par[0].max = 10.0
+                    par[0].clampMin = True
+                    par[0].startSection = True
+
+                par = page.appendToggle('Hapticenabled', label='Enable Haptic Feedback')
+                if len(par) > 0:
+                    par[0].default = int(haptic.get('enabled', True))
+                    par[0].val = int(haptic.get('enabled', True))
+                    par[0].startSection = True
+
             # ==================== SCROLLBAR ============================ #
             scrollbar = data.get('scrollbar', {})
             if scrollbar:
                 page = self.ownerComp.appendCustomPage('Scrollbar')
                 
-                par = page.appendToggle('Scrollbarenabled', label='Enabled')
+                par = page.appendToggle('Scrollbarenabled', label='Enable Scrollbar')
                 if len(par) > 0:
                     par[0].default = int(scrollbar.get('enabled', False))
                     par[0].val = int(scrollbar.get('enabled', False))
@@ -400,6 +417,7 @@ class WebUIMasterExt:
                     for i, v in enumerate([r, g, b]):
                         par[i].default = v
                         par[i].val = v
+                    par[0].startSection = True
                 
                 par = page.appendStr('Scrollbarwidth', label='Width')
                 if len(par) > 0:
@@ -556,10 +574,14 @@ class WebUIMasterExt:
                     par[0].default = language.get('active', 'en')
                     par[0].val = language.get('active', 'en')
 
-                par = page.appendToggle('Langshowswitcher', label='Show Switcher')
+                par = page.appendToggle('Langshowswitcher', label='Show Switcher UI')
                 if len(par) > 0:
                     par[0].default = int(language.get('showSwitcher', True))
                     par[0].val = int(language.get('showSwitcher', True))
+                    par[0].startSection = True
+
+            # Haptic has been moved to the Cursor page to keep settings tidy.
+            pass
 
             print(f"[WebUI Master] Parameters built from master.json.")
 
@@ -733,7 +755,7 @@ class WebUIMasterExt:
             theme_payload = json.dumps(data.get('theme', {}))
             self._execJSAll(f"window.TDUI.setTheme({theme_payload})")
 
-        # ----- CURSOR ----- #
+        # ----- CURSOR & HAPTIC ----- #
         elif page_name == 'cursor':
             cursor = data.setdefault('cursor', {})
             if par_name == 'Cursorenabled':
@@ -742,6 +764,11 @@ class WebUIMasterExt:
                 cursor['color'] = self._readColorPar('Cursorcolor')
             elif par_name == 'Cursorsize':
                 cursor['size'] = str(new_value)
+            elif par_name == 'Cursoridletimeout':
+                cursor['idleTimeout'] = float(new_value)
+            elif par_name == 'Hapticenabled':
+                haptic = data.setdefault('haptic', {})
+                haptic['enabled'] = bool(new_value)
             
             self._writeMasterJson(data)
             master_payload = json.dumps(data)

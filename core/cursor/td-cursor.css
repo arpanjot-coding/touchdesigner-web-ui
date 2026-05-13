@@ -15,7 +15,7 @@
     transform: translate(-50%, -50%);
     pointer-events: none; /* Crucial: allows clicks to pass through to the HTML below */
     z-index: 99999;
-    transition: width 0.1s ease, height 0.1s ease, background-color 0.1s ease;
+    transition: width 0.1s ease, height 0.1s ease, background-color 0.1s ease, opacity 0.3s ease;
     box-shadow: 0 0 10px var(--td-accent-secondary);
     display: block; /* Default is block, JS toggles to none if disabled */
 }

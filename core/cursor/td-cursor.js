@@ -11,6 +11,28 @@ window.TDCursor = {
 
     isControlledByTD: false,
 
+    idleTimer: null,
+    idleTimeout: 3,
+    isHiddenByIdle: false,
+
+    resetIdleTimer: function() {
+        if (!this.element) return;
+        
+        if (this.isHiddenByIdle) {
+            this.element.style.opacity = '1';
+            this.isHiddenByIdle = false;
+        }
+
+        clearTimeout(this.idleTimer);
+        
+        if (this.idleTimeout > 0 && this.element.style.display !== 'none') {
+            this.idleTimer = setTimeout(() => {
+                this.isHiddenByIdle = true;
+                this.element.style.opacity = '0';
+            }, this.idleTimeout * 1000);
+        }
+    },
+
     // Initialize the cursor DOM element
     init: function() {
         if (!document.getElementById('td-custom-cursor')) {
@@ -29,8 +51,9 @@ window.TDCursor = {
             // Fallback to track native mouse movement for testing in Chrome
             // Only runs if TouchDesigner has not started sending explicit coordinates
             document.addEventListener('mousemove', (e) => {
+                window.TDCursor.resetIdleTimer();
                 if (!window.TDCursor.isControlledByTD) {
-                    if (cursor.style.opacity === '0') {
+                    if (cursor.style.opacity === '0' && !window.TDCursor.isHiddenByIdle) {
                         cursor.style.opacity = '1';
                     }
                     cursor.style.transform = `translate(${e.clientX}px, ${e.clientY}px) translate(-50%, -50%)`;
@@ -52,8 +75,10 @@ window.updateTDCursor = function(u, v) {
     if (window.TDCursor.element) {
         window.TDCursor.isControlledByTD = true; // Shield against physical mouse interference
         
+        window.TDCursor.resetIdleTimer();
+
         // Show cursor now that we have a real position
-        if (window.TDCursor.element.style.opacity === '0') {
+        if (window.TDCursor.element.style.opacity === '0' && !window.TDCursor.isHiddenByIdle) {
             window.TDCursor.element.style.opacity = '1';
         }
 

@@ -697,6 +697,33 @@ class WebUIBootstrapExt:
             try: out_touch.viewer = True
             except: pass
 
+        # ── Constant CHOP: haptic feedback state ──
+        haptic_feedback = parent_comp.op('haptic_feedback')
+        if not haptic_feedback:
+            try:
+                haptic_feedback = parent_comp.create(constantCHOP, 'haptic_feedback')
+                print("[WebUI Bootstrap] Created haptic_feedback (Constant CHOP)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create haptic_feedback: {e}")
+        if haptic_feedback:
+            haptic_feedback.nodeX = base_x + 1000
+            haptic_feedback.nodeY = base_y - 350
+
+        # ── Null CHOP: haptic output ──
+        haptic_out = parent_comp.op('haptic_out')
+        if not haptic_out and haptic_feedback:
+            try:
+                haptic_out = parent_comp.create(nullCHOP, 'haptic_out')
+                haptic_out.inputConnectors[0].connect(haptic_feedback)
+                print("[WebUI Bootstrap] Created haptic_out (Null CHOP)")
+            except Exception as e:
+                print(f"[WebUI Bootstrap] Could not create haptic_out: {e}")
+        if haptic_out:
+            haptic_out.nodeX = base_x + 1150
+            haptic_out.nodeY = base_y - 350
+            try: haptic_out.viewer = True
+            except: pass
+
         # ── CHOP Execute DAT: routes mouse to active Web Render TOP ──
         touch_exec = parent_comp.op('touch_exec')
         if not touch_exec:
@@ -744,6 +771,20 @@ class WebUIBootstrapExt:
                 "                             left=int(val))\n"
                 "        if val:\n"
                 "            _reset_idle()\n"
+                "        # Haptic Feedback logic\n"
+                "        hf = parent().op('haptic_feedback')\n"
+                "        if hf:\n"
+                "            web_ui = parent().op('web_UI')\n"
+                "            if web_ui and hasattr(web_ui.par, 'Hapticenabled') and web_ui.par.Hapticenabled.eval():\n"
+                "                try:\n"
+                "                    hf.par.value0 = int(val)\n"
+                "                except:\n"
+                "                    pass\n"
+                "            elif val == 0:\n"
+                "                try:\n"
+                "                    hf.par.value0 = 0\n"
+                "                except:\n"
+                "                    pass\n"
                 "    elif channel.name in ('insideu', 'insidev'):\n"
                 "        wt = _get_web_top()\n"
                 "        if wt:\n"
@@ -769,6 +810,15 @@ class WebUIBootstrapExt:
                 "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
                 "                             op('out_touch')['insidev'][0], left=1)\n"
                 "        _reset_idle()\n"
+                "        # Haptic Feedback logic fallback\n"
+                "        hf = parent().op('haptic_feedback')\n"
+                "        if hf:\n"
+                "            web_ui = parent().op('web_UI')\n"
+                "            if web_ui and hasattr(web_ui.par, 'Hapticenabled') and web_ui.par.Hapticenabled.eval():\n"
+                "                try:\n"
+                "                    hf.par.value0 = 1\n"
+                "                except:\n"
+                "                    pass\n"
                 "    return\n"
                 "\n"
                 "def onOnToOff(channel, sampleIndex, val, prev):\n"
@@ -777,6 +827,13 @@ class WebUIBootstrapExt:
                 "        if wt:\n"
                 "            wt.interactMouse(op('out_touch')['insideu'][0],\n"
                 "                             op('out_touch')['insidev'][0], left=0)\n"
+                "        # Haptic Feedback logic fallback\n"
+                "        hf = parent().op('haptic_feedback')\n"
+                "        if hf:\n"
+                "            try:\n"
+                "                hf.par.value0 = 0\n"
+                "            except:\n"
+                "                pass\n"
                 "    return\n"
             )
             touch_exec.text = _touch_code
