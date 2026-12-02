@@ -9,7 +9,9 @@ TouchDesigner में कियोस्क, इंस्टॉलेशन �
 1. रिपॉज़िटरी क्लोन या डाउनलोड करें और फ़ोल्डर संरचना बनाए रखें।
 2. TouchDesigner में [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) खोलें और बूटस्ट्रैप COMP ढूँढें। मौजूदा प्रोजेक्ट में जोड़ने के लिए [सेटअप गाइड](../../SETUP_GUIDE.md) देखें।
 3. **Settings → Project Path** में `core/`, `pages/` और `td_python/` वाला रिपॉज़िटरी फ़ोल्डर दें। पथ में `/` का इस्तेमाल करें।
-4. **Build** दबाएँ, `transitions_out` TOP का प्रीव्यू देखें और शुरुआती पेज का बटन आज़माएँ।
+4. **Build** दबाएँ और `transitions_out` में आउटपुट देखें। बटन आज़माने के लिए इंटरफ़ेस वाले Container COMP पर **Viewer Active** चालू करें और उसके व्यूअर में क्लिक करें।
+
+[संचालन गाइड (अंग्रेज़ी)](../OPERATING_GUIDE.md) · [डैशबोर्ड ट्यूटोरियल (अंग्रेज़ी)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 नमूना `start_page`, `page_one` और `end_page` से होकर गुजरता है। एकीकरण के लिए Web Render TOP और Web Server DAT वाला TouchDesigner चाहिए। दिए गए सेटअप में API कुंजी की ज़रूरत नहीं है।
 

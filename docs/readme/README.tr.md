@@ -9,7 +9,9 @@ TouchDesigner’da kiosklar, enstalasyonlar ve etkileşimli ekranlar için HTML 
 1. Depoyu klonlayın veya indirin ve klasör yapısını koruyun.
 2. [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) dosyasını TouchDesigner’da açın ve başlatma COMP’unu bulun. Arayüzü mevcut bir projeye eklemek için [Kurulum kılavuzu](../../SETUP_GUIDE.md) belgesini izleyin.
 3. **Settings → Project Path** alanına `core/`, `pages/` ve `td_python/` klasörlerini içeren depo dizinini yazın. Yolda `/` kullanın.
-4. **Build** düğmesine basın, `transitions_out` TOP’unu önizleyin ve başlangıç sayfasındaki düğmeyi deneyin.
+4. **Build** düğmesine basın ve görüntüyü `transitions_out` üzerinden kontrol edin. Düğmeleri denemek için arayüzü içeren Container COMP’ta **Viewer Active** seçeneğini etkinleştirin ve görüntüleyiciye tıklayın.
+
+[Kullanım kılavuzu (İngilizce)](../OPERATING_GUIDE.md) · [Panel oluşturma kılavuzu (İngilizce)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Örnek akış `start_page`, `page_one` ve `end_page` sayfalarından geçer. Entegrasyon için Web Render TOP ve Web Server DAT içeren TouchDesigner gerekir. Hazır yapılandırmada API anahtarı gerekmez.
 

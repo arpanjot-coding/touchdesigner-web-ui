@@ -9,7 +9,9 @@ Bouw HTML-interfaces voor kiosken, installaties en interactieve schermen in Touc
 1. Kloon of download de repository en behoud de mapstructuur.
 2. Open [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) in TouchDesigner en zoek de bootstrap-COMP. Volg de [Installatiehandleiding](../../SETUP_GUIDE.md) als je de interface aan een bestaand project wilt toevoegen.
 3. Wijs bij **Settings → Project Path** naar de map met `core/`, `pages/` en `td_python/`. Gebruik schuine strepen `/` in het pad.
-4. Klik op **Build**, bekijk de TOP `transitions_out` en test de knop op de startpagina.
+4. Klik op **Build** en controleer het beeld in `transitions_out`. Schakel **Viewer Active** in voor de omringende Container COMP en klik in de viewer om de knoppen te testen.
+
+[Bedieningshandleiding (Engels)](../OPERATING_GUIDE.md) · [Dashboardtutorial (Engels)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Het voorbeeld doorloopt `start_page`, `page_one` en `end_page`. Voor de integratie heb je TouchDesigner met Web Render TOP en Web Server DAT nodig. De meegeleverde configuratie gebruikt geen API-sleutels.
 

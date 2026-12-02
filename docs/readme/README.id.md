@@ -9,7 +9,9 @@ Buat antarmuka HTML untuk kios, instalasi, dan layar interaktif di TouchDesigner
 1. Klon atau unduh repositori dan pertahankan struktur foldernya.
 2. Buka [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) di TouchDesigner dan cari COMP bootstrap. Untuk menambahkannya ke proyek yang sudah ada, ikuti [Panduan penyiapan](../../SETUP_GUIDE.md).
 3. Pada **Settings → Project Path**, pilih folder repositori yang berisi `core/`, `pages/`, dan `td_python/`. Gunakan `/` pada jalurnya.
-4. Tekan **Build**, buka pratinjau TOP `transitions_out`, lalu coba tombol halaman awal.
+4. Tekan **Build** dan lihat gambar keluaran di `transitions_out`. Untuk mencoba tombol, aktifkan **Viewer Active** pada Container COMP yang berisi antarmuka, lalu klik di dalam penampilnya.
+
+[Panduan pengoperasian (bahasa Inggris)](../OPERATING_GUIDE.md) · [Tutorial dasbor (bahasa Inggris)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Contoh berjalan dari `start_page` melalui `page_one` ke `end_page`. Integrasi memerlukan TouchDesigner dengan Web Render TOP dan Web Server DAT. Konfigurasi bawaan tidak membutuhkan kunci API.
 

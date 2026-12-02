@@ -1001,6 +1001,9 @@ class WebUITransitionExt:
         """
         result = {}
         project_path = project.folder
+        master = self.comp.parent().op('web_UI')
+        if master and hasattr(master.par, 'Projectpath'):
+            project_path = master.par.Projectpath.eval() or project_path
 
         # Pattern: data-td-id="menu_<id>" ... data-td-action="page:<target>"
         btn_pattern = re.compile(

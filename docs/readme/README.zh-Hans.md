@@ -9,7 +9,9 @@
 1. 克隆或下载仓库，并保留原有目录结构。
 2. 在 TouchDesigner 中打开 [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe)，找到引导 COMP。若要集成到已有项目，请参阅[设置指南](../../SETUP_GUIDE.md)。
 3. 在 **Settings → Project Path** 中填入包含 `core/`、`pages/` 和 `td_python/` 的仓库目录。路径请使用正斜杠 `/`。
-4. 点击 **Build**，预览 `transitions_out` TOP，然后试用起始页的按钮。
+4. 点击 **Build**，在 `transitions_out` 中查看输出画面。要测试按钮，请在包含界面的 Container COMP 上启用 **Viewer Active**，然后在其查看器内点击。
+
+[操作指南（英文）](../OPERATING_GUIDE.md) · [仪表板教程（英文）](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 示例依次经过 `start_page`、`page_one` 和 `end_page`。集成需要支持 Web Render TOP 和 Web Server DAT 的 TouchDesigner。默认配置无需 API 密钥。
 

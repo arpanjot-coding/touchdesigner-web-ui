@@ -3,7 +3,7 @@
         "title_1": "THANK YOU",
         "title_2": "Experience Complete",
         "main_text_1": "You have completed the interactive experience. Please leave the device ready for the next user.",
-        "button_1": "RESTART EXPERIENCE"
+        "menu_restart": "RESTART EXPERIENCE"
     },
     "positions": {
         "title_1": {
@@ -18,7 +18,7 @@
             "x": 0,
             "y": 0
         },
-        "button_1": {
+        "menu_restart": {
             "x": 0,
             "y": 0
         }

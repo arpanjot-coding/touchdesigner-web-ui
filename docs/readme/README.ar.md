@@ -9,7 +9,9 @@
 1. استنسخ المستودع أو نزّله مع الحفاظ على بنية المجلدات.
 2. افتح [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) في TouchDesigner وابحث عن مكوّن التهيئة COMP. لإضافته إلى مشروع قائم، اتبع [دليل الإعداد](../../SETUP_GUIDE.md).
 3. في **Settings → Project Path**، عيّن مسار مجلد المستودع الذي يحتوي على `core/` و`pages/` و`td_python/`. استخدم `/` في المسار.
-4. اضغط **Build**، ثم اعرض معاينة `transitions_out` وجرّب زر صفحة البداية.
+4. اضغط **Build** وافحص الصورة في `transitions_out`. لاختبار الأزرار، فعّل **Viewer Active** على مكوّن Container COMP الذي يحتوي على الواجهة، ثم انقر داخل عارضه.
+
+[دليل التشغيل (بالإنجليزية)](../OPERATING_GUIDE.md) · [شرح إنشاء لوحة معلومات (بالإنجليزية)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 يمر المثال عبر `start_page` ثم `page_one` ثم `end_page`. يتطلب التكامل TouchDesigner مع Web Render TOP وWeb Server DAT. لا تحتاج الإعدادات المرفقة إلى مفاتيح API.
 

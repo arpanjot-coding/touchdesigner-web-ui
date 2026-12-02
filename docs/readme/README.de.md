@@ -9,7 +9,9 @@ Gestalte HTML-Oberflächen für Kioske, Installationen und interaktive Displays 
 1. Klone das Repository oder lade es herunter. Behalte die Ordnerstruktur bei.
 2. Öffne [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) in TouchDesigner und suche die Bootstrap-COMP. Für die Einbindung in ein vorhandenes Projekt siehe die [Einrichtungsanleitung](../../SETUP_GUIDE.md).
 3. Trage unter **Settings → Project Path** den Repository-Ordner mit `core/`, `pages/` und `td_python/` ein. Verwende `/` als Pfadtrenner.
-4. Klicke auf **Build**, öffne die Vorschau des TOPs `transitions_out` und probiere die Schaltfläche auf der Startseite aus.
+4. Klicke auf **Build** und prüfe das Bild in `transitions_out`. Aktiviere **Viewer Active** an der umgebenden Container COMP und klicke in deren Viewer, um die Schaltflächen zu testen.
+
+[Bedienungsanleitung (Englisch)](../OPERATING_GUIDE.md) · [Dashboard-Anleitung (Englisch)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Der Beispielablauf führt von `start_page` über `page_one` zu `end_page`. Die Integration benötigt TouchDesigner mit Web Render TOP und Web Server DAT. Die mitgelieferte Konfiguration benötigt keine API-Schlüssel.
 

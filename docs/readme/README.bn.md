@@ -9,7 +9,9 @@ TouchDesigner-এ কিয়স্ক, ইনস্টলেশন ও ইন�
 1. রিপোজিটরি ক্লোন বা ডাউনলোড করুন এবং ফোল্ডার বিন্যাস বজায় রাখুন।
 2. TouchDesigner-এ [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) খুলে বুটস্ট্র্যাপ COMP খুঁজে নিন। বিদ্যমান প্রজেক্টে যোগ করতে [সেটআপ গাইড](../../SETUP_GUIDE.md) অনুসরণ করুন।
 3. **Settings → Project Path**-এ `core/`, `pages/` ও `td_python/` যে ফোল্ডারে রয়েছে, সেই রিপোজিটরি ফোল্ডারের পাথ দিন। পাথে `/` ব্যবহার করুন।
-4. **Build** চাপুন, `transitions_out` TOP-এর প্রিভিউ দেখুন এবং শুরুর পেজের বোতামটি পরীক্ষা করুন।
+4. **Build** চাপুন এবং `transitions_out`-এ আউটপুট দেখুন। বোতাম পরীক্ষা করতে ইন্টারফেসের Container COMP-এ **Viewer Active** চালু করে তার ভিউয়ারে ক্লিক করুন।
+
+[ব্যবহার নির্দেশিকা (ইংরেজি)](../OPERATING_GUIDE.md) · [ড্যাশবোর্ড টিউটোরিয়াল (ইংরেজি)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 উদাহরণের ধাপগুলো হলো `start_page`, `page_one` ও `end_page`। ইন্টিগ্রেশনের জন্য Web Render TOP ও Web Server DAT-সহ TouchDesigner প্রয়োজন। দেওয়া সেটআপে কোনো API কী লাগে না।
 

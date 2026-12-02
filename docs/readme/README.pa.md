@@ -9,7 +9,9 @@ TouchDesigner ਵਿੱਚ ਕਿਓਸਕਾਂ, ਇੰਸਟਾਲੇਸ਼ਨ
 1. ਰਿਪੋਜ਼ਟਰੀ ਕਲੋਨ ਜਾਂ ਡਾਊਨਲੋਡ ਕਰੋ ਅਤੇ ਫੋਲਡਰ ਬਣਤਰ ਕਾਇਮ ਰੱਖੋ।
 2. TouchDesigner ਵਿੱਚ [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) ਖੋਲ੍ਹੋ ਅਤੇ ਬੂਟਸਟਰੈਪ COMP ਲੱਭੋ। ਪਹਿਲਾਂ ਤੋਂ ਮੌਜੂਦ ਪ੍ਰੋਜੈਕਟ ਵਿੱਚ ਸ਼ਾਮਲ ਕਰਨ ਲਈ [ਸੈੱਟਅੱਪ ਗਾਈਡ](../../SETUP_GUIDE.md) ਵੇਖੋ।
 3. **Settings → Project Path** ਵਿੱਚ `core/`, `pages/` ਅਤੇ `td_python/` ਵਾਲੇ ਰਿਪੋਜ਼ਟਰੀ ਫੋਲਡਰ ਦਾ ਪਾਥ ਦਿਓ। ਪਾਥ ਵਿੱਚ `/` ਵਰਤੋ।
-4. **Build** ਦਬਾਓ, `transitions_out` TOP ਦਾ ਪ੍ਰੀਵਿਊ ਵੇਖੋ ਅਤੇ ਪਹਿਲੇ ਪੰਨੇ ਦਾ ਬਟਨ ਅਜ਼ਮਾਓ।
+4. **Build** ਦਬਾਓ ਅਤੇ `transitions_out` ਵਿੱਚ ਆਉਟਪੁੱਟ ਵੇਖੋ। ਬਟਨ ਅਜ਼ਮਾਉਣ ਲਈ ਇੰਟਰਫੇਸ ਵਾਲੇ Container COMP ’ਤੇ **Viewer Active** ਚਾਲੂ ਕਰੋ ਅਤੇ ਉਸ ਦੇ ਵਿਊਅਰ ਵਿੱਚ ਕਲਿੱਕ ਕਰੋ।
+
+[ਵਰਤੋਂ ਗਾਈਡ (ਅੰਗਰੇਜ਼ੀ)](../OPERATING_GUIDE.md) · [ਡੈਸ਼ਬੋਰਡ ਟਿਊਟੋਰਿਅਲ (ਅੰਗਰੇਜ਼ੀ)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 ਨਮੂਨਾ `start_page`, `page_one` ਅਤੇ `end_page` ਵਿੱਚੋਂ ਲੰਘਦਾ ਹੈ। ਏਕੀਕਰਨ ਲਈ Web Render TOP ਅਤੇ Web Server DAT ਵਾਲਾ TouchDesigner ਚਾਹੀਦਾ ਹੈ। ਦਿੱਤੇ ਸੈੱਟਅੱਪ ਲਈ API ਕੁੰਜੀਆਂ ਦੀ ਲੋੜ ਨਹੀਂ।
 

@@ -9,7 +9,9 @@ Twórz interfejsy HTML do kiosków, instalacji i ekranów interaktywnych w Touch
 1. Sklonuj lub pobierz repozytorium i zachowaj strukturę katalogów.
 2. Otwórz [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) w TouchDesignerze i odszukaj startowy COMP. Jeśli dodajesz interfejs do istniejącego projektu, skorzystaj z dokumentu [Instrukcja konfiguracji](../../SETUP_GUIDE.md).
 3. W **Settings → Project Path** wskaż katalog repozytorium zawierający `core/`, `pages/` i `td_python/`. W ścieżce używaj ukośników `/`.
-4. Kliknij **Build**, otwórz podgląd operatora TOP `transitions_out` i wypróbuj przycisk na stronie startowej.
+4. Kliknij **Build** i sprawdź obraz w `transitions_out`. Aby przetestować przyciski, włącz **Viewer Active** w nadrzędnym Container COMP i kliknij w jego podglądzie.
+
+[Instrukcja obsługi (angielski)](../OPERATING_GUIDE.md) · [Samouczek tworzenia pulpitu (angielski)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Przykład prowadzi przez `start_page`, `page_one` i `end_page`. Integracja wymaga TouchDesignera z Web Render TOP i Web Server DAT. Dołączona konfiguracja nie wymaga kluczy API.
 

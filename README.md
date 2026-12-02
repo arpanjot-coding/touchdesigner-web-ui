@@ -1,6 +1,25 @@
 # TouchDesigner Web UI
 
-Build HTML interfaces for TouchDesigner kiosks, installations, and interactive screens. Author pages in HTML, CSS, and JSON, then let the bootstrap extension build the TouchDesigner network. Web Render TOPs display your pages, and a local WebSocket connects button events and parameter updates.
+Build HTML interfaces for TouchDesigner kiosks, installations, and interactive displays. Write your pages in HTML, CSS, and JSON. The bootstrap extension creates the TouchDesigner network, including the page renderers and local WebSocket bridge.
+
+![TD WebUI Designer canvas showing the page list, layers, and a selected stat counter](docs/images/designer/designer-canvas.png)
+
+*TD WebUI Designer is the companion visual builder. See the [visual builder walkthrough and screenshot gallery](docs/VISUAL_BUILDER_GUIDE.md).*
+
+| Visual feed settings | Data table and CSV |
+| --- | --- |
+| [![Visual feed properties open on the canvas](docs/images/designer/visual-feed-settings.png)](docs/VISUAL_BUILDER_GUIDE.md#try-a-visual-feed-and-a-data-table) | [![Data table with a CSV preview and editing controls](docs/images/designer/csv-table-settings.png)](docs/VISUAL_BUILDER_GUIDE.md#try-a-visual-feed-and-a-data-table) |
+
+## Start here
+
+| What you want to do | Guide |
+| --- | --- |
+| Download the demo, connect it, and test your first click | [Setup Guide](SETUP_GUIDE.md) |
+| Design visually, compile, and open the project in TouchDesigner | [Visual Builder Guide](docs/VISUAL_BUILDER_GUIDE.md) |
+| Add the Web UI to an existing `.toe` | [Manual setup](SETUP_GUIDE.md#option-b-for-an-existing-project) |
+| Change content, route buttons, open a Perform window, or export analytics | [Operating Guide](docs/OPERATING_GUIDE.md) |
+| Build a web dashboard with live TouchDesigner data and an input field | [Dashboard Guide](docs/DASHBOARD_GUIDE.md) |
+| Develop components, translations, and custom effects | [Developer Guide](DEVELOPER_GUIDE.md) |
 
 ## Read this in your language
 
@@ -12,34 +31,22 @@ Build HTML interfaces for TouchDesigner kiosks, installations, and interactive s
 
 ## Quick start
 
-1. Clone or download this repository, keeping the folders together.
-2. Open [TouchDesigner-Web-UI.toe](TouchDesigner-Web-UI.toe) in TouchDesigner and find the bootstrap COMP. To add the framework to an existing project, follow the [Setup Guide](SETUP_GUIDE.md).
-3. Set **Settings → Project Path** to the repository folder containing `core/`, `pages/`, and `td_python/`. Use forward slashes in the path.
-4. Pulse **Build**, then preview the generated `transitions_out` TOP and try the button on the start page.
+1. Click **Code → Download ZIP** on GitHub or clone the repository. Extract the ZIP before opening the project.
+2. Open [TouchDesigner-Web-UI.toe](TouchDesigner-Web-UI.toe) in TouchDesigner. Find the bootstrap COMP inside the Web UI container.
+3. Set **Settings → Project Path** to the local folder containing `core/`, `pages/`, and `td_python/`. Use forward slashes. Click **Build**, or follow the [setup guide](SETUP_GUIDE.md#option-a-with-the-demo-project) if the demo already contains generated operators from a previous path.
+4. Inspect `transitions_out` for the rendered image. To click buttons, enable **Viewer Active** on the enclosing Container COMP and use its viewer.
 
-The sample flow runs from `start_page` through `page_one` to `end_page`. TouchDesigner with Web Render TOP and Web Server DAT is required for the integrated workflow. The stock setup requires no API keys.
+Try **START EXPLORING → NEXT → RESTART EXPERIENCE**. The integrated demo uses Web Render TOP and Web Server DAT. It needs no API key.
 
-## Customize your project
+## Preview in a regular browser
 
-| To change | Edit |
-| --- | --- |
-| Page layout and styling | `pages/<name>/index.html` and its CSS |
-| Copy, element positions, and translations | `pages/<name>/content.json` |
-| Shared theme, cursor, or idle behavior | [core/master.json](core/master.json) |
-| Reusable interface components | [core/components/](core/components/) |
-| Network generation and TouchDesigner behavior | [td_python/](td_python/) |
-
-Keep `data-td-id` values in your HTML aligned with the keys in `content.json`. To add a page, create its folder with `index.html` and `content.json`, then pulse **Rebuild**. Rebuild replaces generated operators. Save your project and keep custom work outside those operators before rebuilding. The [Developer Guide](DEVELOPER_GUIDE.md) covers navigation, custom effects, localization, and analytics.
-
-## Preview in a browser
-
-With Python 3 installed, run this command from the repository root.
+With Python 3 installed, close TouchDesigner and run this command from the repository root.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8000/pages/start_page/` to preview the HTML and JSON. Use TouchDesigner to test the full flow, including button routing, transitions, parameter sync, and CSV analytics. The WebSocket bridge is intended for use on the same machine.
+Open [the local start page](http://127.0.0.1:8000/pages/start_page/). You can inspect the HTML, JSON, and demo links in a regular browser. Use TouchDesigner to check parameter sync, WebSocket events, and analytics.
 
 ## Feedback and credits
 

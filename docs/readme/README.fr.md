@@ -9,7 +9,9 @@ Créez des interfaces HTML pour des bornes, des installations et des écrans int
 1. Clonez ou téléchargez le dépôt en conservant l’arborescence.
 2. Ouvrez [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) dans TouchDesigner et repérez le COMP d’amorçage. Pour intégrer le système à un projet existant, suivez le [Guide d’installation](../../SETUP_GUIDE.md).
 3. Dans **Settings → Project Path**, indiquez le dossier du dépôt contenant `core/`, `pages/` et `td_python/`. Utilisez des barres obliques `/` dans le chemin.
-4. Cliquez sur **Build**, affichez le TOP `transitions_out`, puis essayez le bouton de la page d’accueil.
+4. Cliquez sur **Build**. Vérifiez l’image dans `transitions_out`. Pour essayer les boutons, activez **Viewer Active** sur le Container COMP qui contient l’interface, puis cliquez dans sa vue.
+
+[Guide d’utilisation (anglais)](../OPERATING_GUIDE.md) · [Tutoriel du tableau de bord (anglais)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 L’exemple parcourt `start_page`, `page_one` et `end_page`. L’intégration nécessite TouchDesigner avec Web Render TOP et Web Server DAT. La configuration fournie ne demande aucune clé d’API.
 

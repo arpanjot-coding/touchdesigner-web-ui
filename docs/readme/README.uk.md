@@ -9,7 +9,9 @@
 1. Клонуйте або завантажте репозиторій і збережіть структуру тек.
 2. Відкрийте [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) у TouchDesigner і знайдіть COMP для початкового налаштування. Щоб додати інтерфейс до наявного проєкту, скористайтеся документом [Посібник із налаштування](../../SETUP_GUIDE.md).
 3. У **Settings → Project Path** вкажіть теку репозиторію з `core/`, `pages/` і `td_python/`. Використовуйте `/` у шляху.
-4. Натисніть **Build**, перегляньте TOP `transitions_out` і спробуйте кнопку на початковій сторінці.
+4. Натисніть **Build** і перегляньте зображення в `transitions_out`. Щоб перевірити кнопки, увімкніть **Viewer Active** на батьківському Container COMP і клацайте в його області перегляду.
+
+[Посібник із роботи (англійською)](../OPERATING_GUIDE.md) · [Урок зі створення дашборда (англійською)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Приклад переходить із `start_page` через `page_one` до `end_page`. Для інтеграції потрібен TouchDesigner з Web Render TOP і Web Server DAT. Готова конфігурація не потребує ключів API.
 

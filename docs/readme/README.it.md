@@ -9,7 +9,9 @@ Crea interfacce HTML per chioschi, installazioni e schermi interattivi in TouchD
 1. Clona o scarica il repository mantenendo la struttura delle cartelle.
 2. Apri [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) in TouchDesigner e individua il COMP di avvio. Per integrarlo in un progetto esistente, consulta la [Guida alla configurazione](../../SETUP_GUIDE.md).
 3. In **Settings → Project Path**, seleziona la cartella del repository che contiene `core/`, `pages/` e `td_python/`. Usa le barre `/` nel percorso.
-4. Premi **Build**, apri l’anteprima del TOP `transitions_out` e prova il pulsante della pagina iniziale.
+4. Premi **Build** e controlla l’immagine in `transitions_out`. Per provare i pulsanti, abilita **Viewer Active** sul Container COMP che contiene l’interfaccia e fai clic nel suo viewer.
+
+[Guida all’uso (inglese)](../OPERATING_GUIDE.md) · [Tutorial della dashboard (inglese)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 Il flusso di esempio passa da `start_page` a `page_one` e `end_page`. L’integrazione richiede TouchDesigner con Web Render TOP e Web Server DAT. La configurazione inclusa non richiede chiavi API.
 

@@ -9,7 +9,9 @@ TouchDesigner でキオスク端末、インスタレーション、インタラ
 1. リポジトリをクローンまたはダウンロードし、フォルダー構成を保ってください。
 2. TouchDesigner で [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) を開き、ブートストラップ COMP を探します。既存のプロジェクトに追加する場合は[セットアップガイド](../../SETUP_GUIDE.md)を参照してください。
 3. **Settings → Project Path** に `core/`、`pages/`、`td_python/` が入っているリポジトリのフォルダーを指定します。パスの区切りには `/` を使います。
-4. **Build** を押し、`transitions_out` TOP をプレビューして、開始ページのボタンを試します。
+4. **Build** を押して、`transitions_out` で出力映像を確認します。ボタンを試すには、画面を含む Container COMP の **Viewer Active** をオンにして、そのビューアー内をクリックします。
+
+[操作ガイド（英語）](../OPERATING_GUIDE.md) · [ダッシュボードのチュートリアル（英語）](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 サンプルは `start_page`、`page_one`、`end_page` の順に進みます。連携には Web Render TOP と Web Server DAT が使える TouchDesigner が必要です。付属の設定で API キーは不要です。
 

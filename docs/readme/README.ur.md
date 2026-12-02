@@ -9,7 +9,9 @@ TouchDesigner میں کیوسک، تنصیبات اور انٹرایکٹو اس�
 1. ریپوزٹری کلون یا ڈاؤن لوڈ کریں اور فولڈرز کی ساخت برقرار رکھیں۔
 2. TouchDesigner میں [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe) کھولیں اور بوٹ اسٹریپ COMP تلاش کریں۔ موجودہ پروجیکٹ میں شامل کرنے کے لیے [سیٹ اپ گائیڈ](../../SETUP_GUIDE.md) دیکھیں۔
 3. **Settings → Project Path** میں ریپوزٹری کا وہ فولڈر منتخب کریں جس میں `core/`، `pages/` اور `td_python/` ہیں۔ راستے میں `/` استعمال کریں۔
-4. **Build** دبائیں، `transitions_out` TOP کا پیش منظر دیکھیں اور ابتدائی صفحے کا بٹن آزمائیں۔
+4. **Build** دبائیں اور `transitions_out` میں آؤٹ پٹ دیکھیں۔ بٹن آزمانے کے لیے انٹرفیس والے Container COMP پر **Viewer Active** فعال کریں اور اس کے ویوائر میں کلک کریں۔
+
+[استعمال کی گائیڈ (انگریزی)](../OPERATING_GUIDE.md) · [ڈیش بورڈ ٹیوٹوریل (انگریزی)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 نمونہ `start_page`، `page_one` اور `end_page` سے گزرتا ہے۔ انضمام کے لیے Web Render TOP اور Web Server DAT والا TouchDesigner درکار ہے۔ فراہم کردہ سیٹ اپ کے لیے API کلید درکار نہیں۔
 

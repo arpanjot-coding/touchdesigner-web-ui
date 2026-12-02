@@ -9,7 +9,9 @@ TouchDesigner에서 키오스크, 설치 작품, 인터랙티브 화면용 HTML 
 1. 저장소를 복제하거나 다운로드하고 폴더 구조를 유지합니다.
 2. TouchDesigner에서 [TouchDesigner-Web-UI.toe](../../TouchDesigner-Web-UI.toe)을 열고 부트스트랩 COMP를 찾습니다. 기존 프로젝트에 추가하려면 [설정 가이드](../../SETUP_GUIDE.md)를 참고하세요.
 3. **Settings → Project Path**에 `core/`, `pages/`, `td_python/`을 포함한 저장소 폴더를 지정합니다. 경로 구분자로 `/`를 사용합니다.
-4. **Build**를 누른 뒤 `transitions_out` TOP을 미리 보고 시작 페이지의 버튼을 눌러 봅니다.
+4. **Build**를 누르고 `transitions_out`에서 출력 영상을 확인합니다. 버튼을 시험하려면 인터페이스가 들어 있는 Container COMP의 **Viewer Active**를 켜고 뷰어 안을 클릭하세요.
+
+[운영 가이드(영어)](../OPERATING_GUIDE.md) · [대시보드 튜토리얼(영어)](../DASHBOARD_GUIDE.md) · [TD WebUI Designer](../VISUAL_BUILDER_GUIDE.md)
 
 예제는 `start_page`, `page_one`, `end_page` 순서로 진행합니다. 연동하려면 Web Render TOP과 Web Server DAT를 지원하는 TouchDesigner가 필요합니다. 기본 설정에는 API 키가 필요하지 않습니다.
 
