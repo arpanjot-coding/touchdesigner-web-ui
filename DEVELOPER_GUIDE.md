@@ -1,4 +1,4 @@
-# TouchDesigner WEB Template Developer Guide
+# TouchDesigner Web UI Developer Guide
 *Version 4.0 (Kiosk OS Edition)*
 
 ## 🚨 PRIME DIRECTIVE: Strict Component & JSON Separation 🚨
@@ -372,10 +372,7 @@ Changing a dropdown re-routes that button without editing HTML.
 
 ### The Bootstrapper Workflow (Recommended)
 
-1. Create a fresh Container COMP and name it `WebUI_Bootstrap`.
-2. Set `bootstrap_ext.py` as its extension.
-3. Set the `Projectpath` custom parameter to your WEB Template folder.
-4. Click the **Build** pulse button.
+Open the supplied project or follow the [Setup Guide](SETUP_GUIDE.md) to configure the bootstrap COMP. Set **Project Path** to the repository root and pulse **Build**.
 
 ### COMP Architecture
 ```text
@@ -386,7 +383,7 @@ Changing a dropdown re-routes that button without editing HTML.
 │
 ├── web_UI (Container COMP)              ← The Master
 │   ├── Extension: master_ext.py
-│   ├── ws_bridge (WebSocket DAT)        ← WebSocket server (port 9980)
+│   ├── ws_bridge (Web Server DAT)        ← WebSocket server (port 9980)
 │   ├── ws_callbacks (Text DAT)          ← Routes incoming messages to panels
 │   └── Custom Par Pages: Theme Colors, Theme Typography, Cursor,
 │         Scrollbar, Transition, Background, Attract Loop, Media, Language
@@ -507,4 +504,4 @@ For pages that follow a linear sequence (step 1 → step 2 → step 3), use `dat
 
 ### Testing Locally
 - **In TouchDesigner**: Works natively via the CEF renderer.
-- **In Chrome**: Run `npx serve .` in the project root to avoid CORS issues with `fetch()`.
+- **In a browser**, run `python -m http.server 8000 --bind 127.0.0.1` from the repository root and open `http://127.0.0.1:8000/pages/start_page/`. Use TouchDesigner for the WebSocket bridge, page routing, and parameter sync.

@@ -7,7 +7,7 @@ entire WEB Template project.
 
 REQUIRED CUSTOM PARAMETERS ON THIS COMP (create these manually BEFORE loading):
   - Projectpath  (Str)   : Root path of the WEB Template project folder
-                            e.g., "C:/Users/sarpa/Desktop/WEB Template"
+                            e.g., "/path/to/touchdesigner-web-ui"
 
 This extension auto-creates parameter pages for ALL global settings:
   - Theme Colors   → Color pickers for every theme color
@@ -123,7 +123,7 @@ class WebUIMasterExt:
     def _SetupWebSocket(self):
         """
         Auto-creates the shared WebSocket server for all panels.
-        Listens on port 9980 and routes messages to the correct panel based on the message prefix.
+        Listens on the IPv4 loopback address on port 9980 and routes messages to the correct panel based on the message prefix.
         """
         found_ws = self.ownerComp.findChildren(type=webserverDAT, name='ws_bridge', depth=1)
         ws_dat = found_ws[0] if found_ws else None
@@ -133,9 +133,10 @@ class WebUIMasterExt:
                 ws_dat = self.ownerComp.create(webserverDAT, 'ws_bridge')
                 ws_dat.nodeX = 0
                 ws_dat.nodeY = -300
+                ws_dat.par.localaddress = '127.0.0.1'
                 ws_dat.par.port = 9980
                 ws_dat.par.active = True
-                print("[WebUI Master] Setup: ws_bridge (Web Server DAT) created on port 9980.")
+                print("[WebUI Master] Setup: ws_bridge (Web Server DAT) listening on 127.0.0.1:9980.")
             except Exception as e:
                 print(f"[WebUI Master] Setup: Could not create ws_bridge: {e}")
 

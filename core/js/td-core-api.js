@@ -32,7 +32,7 @@ window.TDUI = {
         this._wsRetryCount = 0;
         
         const connect = () => {
-            this._ws = new WebSocket("ws://localhost:9980");
+            this._ws = new WebSocket("ws://127.0.0.1:9980");
             
             this._ws.onopen = () => {
                 this._wsConnected = true;
